@@ -1,0 +1,35 @@
+CHANGES.MD
+.DS_Store
+node_modules/
+.env
+.env.*
+!.env.example
+.next/
+dist/
+.worktrees/
+
+*.tsbuildinfo
+next-env.d.ts
+server/src/generated/
+
+
+# Build and tool caches
+.turbo/
+.vercel/
+.eslintcache
+coverage/
+*.tgz
+
+# Crash logs from the package managers
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Working notes and test files, kept on this machine only.
+.claude/
+.scratch/
+/docs/
+/test-data/
+CLAUDE.md
+EDGE_CASES.md

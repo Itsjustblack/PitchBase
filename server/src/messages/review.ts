@@ -1,0 +1,15 @@
+export const ReviewMessages = {
+  STALE: "This proposal changed after you opened it. Read the latest version, then try again.",
+  NOT_A_REVIEWER: "You are not a reviewer of this proposal.",
+  NOT_YOUR_TURN: "It is not your turn to review this proposal.",
+  ONLY_DRAFT_CAN_BE_SUBMITTED: "Only a Draft can be sent for review.",
+  BAD_REVIEWERS: "Reviewers must be admins who have access, and not yourself.",
+  APPROACH_MISSING: "The recommended approach is missing. Retry it first.",
+  CHECK_APPROACH_FIRST: "Check the recommended approach first.",
+  NOT_IN_REVIEW: "This proposal is not in review.",
+  NO_LONGER_IN_REVIEW: "This proposal is no longer in review.",
+  CANNOT_SWAP: "That reviewer cannot be swapped now. Reload the page.",
+  SWAP_ONLY_UNABLE: "Only a reviewer who can no longer approve can be swapped. Withdraw to change reviewers.",
+  CHOOSE_ANOTHER_ADMIN: "Choose another admin who has access and is not already a reviewer.",
+  STILL_WRITING: "Claude is still writing. Wait for it to finish.",
+} as const;

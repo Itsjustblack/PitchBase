@@ -1,0 +1,361 @@
+// After editing: pnpm db:new <name>. A new table also needs row security in its migration.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  admin
+  salesperson
+
+  @@map("user_role")
+}
+
+enum UserStatus {
+  invited
+  joined
+  revoked
+
+  @@map("user_status")
+}
+
+model User {
+  /// Same id as the Supabase login.
+  id        String     @id @db.Uuid
+  email     String     @unique
+  name      String     @default("")
+  role      Role
+  status    UserStatus @default(invited)
+  joinedAt  DateTime?  @map("joined_at") @db.Timestamptz
+  /// When the last invite email was sent; empty if it did not go out.
+  invitedAt DateTime?  @map("invited_at") @db.Timestamptz
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  notices   Notice[]
+
+  proposals Proposal[]
+  activity  ActivityEntry[]
+  versions  ProposalVersion[]
+  reviews   Reviewer[]
+
+  @@map("users")
+}
+
+enum ProposalStage {
+  draft
+  in_review
+  approved
+  sending
+  delivered
+  failed
+
+  @@map("proposal_stage")
+}
+
+model Proposal {
+  id          String        @id @default(uuid()) @db.Uuid
+  ownerId     String        @map("owner_id") @db.Uuid
+  owner       User          @relation(fields: [ownerId], references: [id])
+  /// Made by the browser, so a double click creates one proposal.
+  requestKey  String        @map("request_key") @db.Uuid
+  stage       ProposalStage @default(draft)
+  /// Every save, approve and send must carry the current number.
+  version     Int           @default(1)
+  clientName  String        @map("client_name")
+  clientEmail String        @map("client_email")
+  company     String
+  jobTitle    String        @default("") @map("job_title")
+  industry    String        @default("")
+  budgetUsd   String        @default("") @map("budget_usd")
+  callDate    DateTime      @map("call_date") @db.Date
+  needs       String
+  goals       String
+  scope       String
+  services    String
+  timeline    String
+  price       String
+  archivedAt  DateTime?     @map("archived_at") @db.Timestamptz
+  /// When it last went for review.
+  submittedAt DateTime?     @map("submitted_at") @db.Timestamptz
+  /// The reviewer who last changed the text in this review; they keep the turn until they approve.
+  reviewTurnId String?      @map("review_turn_id") @db.Uuid
+  /// When the last reviewer approved; emptied by any change.
+  approvedAt  DateTime?     @map("approved_at") @db.Timestamptz
+  /// The random end of the client's link, made when it is first sent.
+  linkCode    String?       @unique @map("link_code")
+  /// Set while an admin has the link switched off.
+  linkOffAt   DateTime?     @map("link_off_at") @db.Timestamptz
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  activity ActivityEntry[]
+  material Material[]
+  draft    Draft?
+  aiCalls  AiCall[]
+  versions ProposalVersion[]
+  reviewers Reviewer[]
+  emails    Email[]
+
+  @@unique([ownerId, requestKey])
+  @@map("proposals")
+}
+
+/// Who did what, and when. Only ever added to.
+model ActivityEntry {
+  id         String    @id @default(uuid()) @db.Uuid
+  at         DateTime  @default(now()) @db.Timestamptz
+  actorId    String    @map("actor_id") @db.Uuid
+  actor      User      @relation(fields: [actorId], references: [id])
+  action     String
+  proposalId String?   @map("proposal_id") @db.Uuid
+  proposal   Proposal? @relation(fields: [proposalId], references: [id])
+  detail     String    @default("")
+
+  @@index([proposalId])
+  @@index([actorId])
+  @@index([at])
+  @@map("activity_log")
+}
+
+/// One person's bell notice.
+model Notice {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  user      User      @relation(fields: [userId], references: [id])
+  /// Names the event, so a repeated call adds nothing.
+  eventKey  String    @map("event_key")
+  message   String
+  /// Page in the app, e.g. /proposals/123.
+  path      String
+  readAt    DateTime? @map("read_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([userId, eventKey])
+  @@map("notices")
+}
+
+enum MaterialKind {
+  CLIENT_INFO
+  PAST_EXAMPLE
+
+  @@map("material_kind")
+}
+
+enum MaterialStatus {
+  uploading
+  /// The bytes are in storage; a worker is getting the text out of them.
+  reading
+  ready
+  /// The file could not be read. `error` says why, and the salesperson removes it.
+  failed
+  removing
+
+  @@map("material_status")
+}
+
+/// One pasted text or uploaded file behind a proposal, or behind a form not yet saved.
+model Material {
+  id         String         @id @default(uuid()) @db.Uuid
+  /// Empty until Create links it.
+  proposalId String?        @map("proposal_id") @db.Uuid
+  proposal   Proposal?      @relation(fields: [proposalId], references: [id], onDelete: Restrict)
+  /// Set for items added on the new proposal form; kept after linking, as it names the stored file.
+  formKey    String?        @map("form_key") @db.Uuid
+  /// Made by the browser, so a double click makes one item.
+  requestKey String         @map("request_key") @db.Uuid
+  addedById  String         @map("added_by_id") @db.Uuid
+  kind       MaterialKind
+  status     MaterialStatus
+  name       String
+  /// pdf, docx or txt; null for pasted text.
+  fileType   String?        @map("file_type")
+  /// Cleaned text.
+  text       String         @default("")
+  chars      Int            @default(0)
+  /// Why reading the file failed, in words for the salesperson; empty otherwise.
+  error      String         @default("")
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([proposalId, requestKey])
+  @@unique([addedById, formKey, requestKey])
+  @@index([status])
+  @@map("material")
+}
+
+/// A new proposal form in progress; it is gone once saved, or after 24 hours unused.
+model IntakeForm {
+  ownerId   String    @map("owner_id") @db.Uuid
+  /// Becomes the proposal's request key.
+  formKey   String    @map("form_key") @db.Uuid
+  touchedAt DateTime  @default(now()) @map("touched_at") @db.Timestamptz
+  /// Set while Claude reads the notes, so two clicks make one call.
+  readingAt DateTime? @map("reading_at") @db.Timestamptz
+  /// Fingerprint of the notes last read, and what was found in them.
+  notesKey  String    @default("") @map("notes_key")
+  found     Json?
+
+  @@id([ownerId, formKey])
+  @@index([touchedAt])
+  @@map("intake_forms")
+}
+
+enum DraftStatus {
+  drafting
+  ready
+  failed
+
+  @@map("draft_status")
+}
+
+/// The drafted wording of one proposal, and the one Claude run it may have going.
+model Draft {
+  proposalId String      @id @map("proposal_id") @db.Uuid
+  proposal   Proposal    @relation(fields: [proposalId], references: [id])
+  status     DraftStatus @default(drafting)
+  /// Made by the browser for each click; only the latest click may save.
+  runKey     String      @map("run_key") @db.Uuid
+  startedAt  DateTime    @map("started_at") @db.Timestamptz
+  /// The section being regenerated; empty for the whole draft.
+  section    String?
+  error      String      @default("")
+  /// Claude's wording only; see DraftContent in shared.
+  content    Json?
+  /// A regenerated section waiting to be kept or discarded.
+  suggestion Json?
+  /// Set when the form changed under a recommended approach Claude wrote.
+  checkApproach Boolean  @default(false) @map("check_approach")
+
+  @@map("drafts")
+}
+
+/// One saved state of a proposal: the first AI draft, each Save and each kept AI result.
+model ProposalVersion {
+  proposalId String   @map("proposal_id") @db.Uuid
+  proposal   Proposal @relation(fields: [proposalId], references: [id])
+  /// The proposal's version number after this change.
+  number     Int
+  at         DateTime @default(now()) @db.Timestamptz
+  actorId    String   @map("actor_id") @db.Uuid
+  actor      User     @relation(fields: [actorId], references: [id])
+  comment    String   @default("")
+  /// What changed; see VersionChange in shared.
+  changes    Json
+
+  @@id([proposalId, number])
+  @@map("proposal_versions")
+}
+
+/// One Claude call, for cost and health. Only ever added to.
+model AiCall {
+  id           String   @id @default(uuid()) @db.Uuid
+  at           DateTime @default(now()) @db.Timestamptz
+  /// Empty for a form not yet saved.
+  proposalId   String?  @map("proposal_id") @db.Uuid
+  proposal     Proposal? @relation(fields: [proposalId], references: [id], onDelete: Restrict)
+  /// The form whose notes were read.
+  ownerId      String?  @map("owner_id") @db.Uuid
+  formKey      String?  @map("form_key") @db.Uuid
+  /// read, draft or regenerate.
+  purpose      String
+  /// ok, number_check, refused, cut_off, unreadable or error.
+  outcome      String
+  model        String
+  inputTokens  Int      @map("input_tokens")
+  outputTokens Int      @map("output_tokens")
+  /// Empty when we have no price for the model.
+  costUsd      Float?   @map("cost_usd")
+
+  @@index([proposalId])
+  @@index([ownerId, formKey])
+  @@index([at])
+  @@map("ai_calls")
+}
+
+/// An admin tagged to approve one proposal.
+model Reviewer {
+  proposalId      String    @map("proposal_id") @db.Uuid
+  proposal        Proposal  @relation(fields: [proposalId], references: [id])
+  userId          String    @map("user_id") @db.Uuid
+  user            User      @relation(fields: [userId], references: [id])
+  /// Turn order, as tagged.
+  position        Int
+  /// The version they approved; it counts only while the proposal is still at that version.
+  approvedVersion Int?      @map("approved_version")
+
+  @@id([proposalId, userId])
+  @@index([userId])
+  @@map("reviewers")
+}
+
+enum EmailStatus {
+  waiting
+  sent
+  failed
+  unconfirmed
+  delivered
+  bounced
+  /// Someone said an unconfirmed send never went.
+  not_sent
+
+  @@map("email_status")
+}
+
+enum SendFailReason {
+  /// Resend refused it outright (permanent).
+  refused
+  /// Resend was too busy.
+  rate_limited
+  /// Daily or monthly email limit used up.
+  quota
+  /// Resend did not accept our API key.
+  key
+  /// We lost contact before Resend answered; it may or may not have gone.
+  no_answer
+  /// The client's mail server refused it.
+  bounced
+  /// The address is on Resend's suppression list.
+  suppressed
+
+  @@map("send_fail_reason")
+}
+
+/// One send of a proposal to its client. What it will say is fixed when it is made.
+model Email {
+  id           String      @id @default(uuid()) @db.Uuid
+  proposalId   String      @map("proposal_id") @db.Uuid
+  proposal     Proposal    @relation(fields: [proposalId], references: [id])
+  status       EmailStatus @default(waiting)
+  sentById     String      @map("sent_by_id") @db.Uuid
+  to           String
+  replyTo      String      @map("reply_to")
+  /// The salesperson's own address, so they see what the client sees. Null when it would match `to`.
+  cc           String?
+  subject      String
+  html         String
+  text         String
+  /// The salesperson named in the email; the client's page keeps showing it.
+  salesperson  String
+  /// Calls started, and calls Resend clearly refused. A gap between them means a call got no answer.
+  tries        Int         @default(0)
+  refused      Int         @default(0)
+  firstTryAt   DateTime?   @map("first_try_at") @db.Timestamptz
+  /// While set and in the future, a worker is calling Resend.
+  lockedUntil  DateTime?   @map("locked_until") @db.Timestamptz
+  /// Why it failed, bounced or could not be confirmed, in plain words.
+  error        String      @default("")
+  /// Short reason for debugging; the error text is the long version.
+  failReason   SendFailReason? @map("fail_reason")
+  /// Resend's own id.
+  providerId   String?     @map("provider_id")
+  /// When the owner and admins were told it did not go.
+  alertedAt    DateTime?   @map("alerted_at") @db.Timestamptz
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([proposalId])
+  @@index([status])
+  @@map("emails")
+}

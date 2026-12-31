@@ -1,0 +1,28 @@
+{
+  "name": "koya-proposal-app",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.7.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @koya/server --filter @koya/client dev",
+    "test": "pnpm --filter @koya/server test",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "build": "pnpm --workspace-concurrency=1 -r build",
+    "db:migrate": "pnpm --filter @koya/server db:migrate",
+    "create-admin": "pnpm --filter @koya/server create-admin",
+    "test-notice": "pnpm --filter @koya/server test-notice",
+    "db:new": "pnpm --filter @koya/server db:new",
+    "compare-models": "pnpm --filter @koya/server compare-models"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "16.5.3",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.79.0"
+  }
+}

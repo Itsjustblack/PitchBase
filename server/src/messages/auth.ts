@@ -1,0 +1,16 @@
+export const AuthMessages = {
+  SIGN_IN_REQUIRED: "Please sign in.",
+  NO_ACCESS: "Your account does not have access.",
+  ROLE_NOT_ALLOWED: "Your role cannot do this.",
+  DATABASE_UNREACHABLE: "The database can't be reached. Try again in a few minutes.",
+  SIGN_IN_SERVICE_UNREACHABLE: "Can't reach the sign-in service. Try again in a moment.",
+  WRONG_EMAIL_OR_PASSWORD: "Email or password is wrong.",
+  DEAD_LINK: "This link has expired or was already used.",
+  PASSWORD_SAVED_SIGN_IN: "Your password is saved. Sign in with it.",
+  askForNewLink: (reason: string) => `${reason} Ask for a new link and try again.`,
+  OPEN_INVITE_AGAIN: "Open the link in your invite email again.",
+  ALREADY_JOINED: "This account has already joined. Sign in instead.",
+  NO_OPEN_INVITE: "There is no open invite for this account. Ask an admin to invite you.",
+  INVITE_EMAIL_MISMATCH: "That email does not match your invite.",
+  INVITE_CHANGED: "Your invite changed while you were joining. Ask an admin.",
+} as const;
