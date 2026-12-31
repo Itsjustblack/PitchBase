@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info, Pencil, Sparkles, WandSparkles } from "lucide-react";
 import { useRef, useState, useEffect } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { FactText, type Fact } from "@/components/fact-text";
+import { FactText } from "@/components/fact-text";
 import { FormError } from "@/components/form-error";
 import { Loading } from "@/components/loading";
 import { SelectionToolbar, type PageRect } from "@/components/selection-toolbar";
@@ -18,6 +18,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { type Fact } from "@/lib/facts";
 import { useLeaveWarning } from "@/lib/leave-warning";
 import { useMe } from "@/lib/me";
 
@@ -63,6 +64,17 @@ const factsOf = (p: Proposal, preparedBy: string, content: DraftContent): Fact[]
   ...(content.scope == null ? [{ value: p.scope, label: "Project scope" }] : []),
   ...(content.deliverables == null ? [{ value: p.services, label: "Services" }] : []),
 ];
+
+/** The fields Claude rewords, whose numbers, names and phrases are marked inside its wording. */
+const sourcesOf = (p: Proposal): Fact[] => [
+  { value: p.needs, label: "Needs" },
+  { value: p.goals, label: "Goals" },
+  { value: p.scope, label: "Project scope" },
+  { value: p.services, label: "Services" },
+];
+/** A phrase found in two fields takes the label of the field this text was written from. */
+const OWN_FIELD: Partial<Record<Key, string>> = { introduction: "Needs", scope: "Project scope", deliverables: "Services" };
+const prefer = (sources: Fact[], label?: string) => [...sources].sort((a, b) => Number(b.label === label) - Number(a.label === label));
 
 /** What may be reworded in each section. The timeline and the price themselves come from the form. */
 const PARTS: Record<Key, { field: string; label: string; rows: number }[]> = {
@@ -167,6 +179,7 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
   const retry = () => start({ section: d.section });
   const doc = d.content && proposalDocument({ ...proposal, ownerName: d.preparedBy }, d.content);
   const facts = d.content ? factsOf(proposal, d.preparedBy, d.content) : [];
+  const sources = sourcesOf(proposal);
   // The older of the two reads: if either is out of date, the server refuses the save.
   const version = Math.min(d.version, proposal.version);
 
@@ -213,7 +226,7 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
             <div className="flex items-start gap-2.5 border border-border bg-muted/60 px-4 py-3">
               <Info className="mt-0.5 size-4 shrink-0" />
               <p className="text-sm">
-                <span className="font-medium">Underlined words came from your form.</span> <span className="text-muted-foreground">Claude did not write them, and the client sees them plain.</span>
+                <span className="font-medium">Underlined words came from your form.</span> <span className="text-muted-foreground">The client sees them plain.</span>
               </p>
             </div>
             {canEdit && (
@@ -238,6 +251,7 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
                 draft={d}
                 block={block}
                 facts={facts}
+                sources={sources}
                 canEdit={!!canEdit}
                 blocked={blocked}
                 version={version}
@@ -267,6 +281,7 @@ type BlockProps = {
   draft: Draft;
   block: Block;
   facts: Fact[];
+  sources: Fact[];
   canEdit: boolean;
   blocked: boolean;
   version: number;
@@ -276,7 +291,7 @@ type BlockProps = {
 };
 
 /** One section: read it, reword it, or send part of it back to Claude. */
-function SectionBlock({ proposal, draft, block, facts, canEdit, blocked, version, onRegenerate, onDecide, deciding }: BlockProps) {
+function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked, version, onRegenerate, onDecide, deciding }: BlockProps) {
   const { key } = block;
   const section = isSection(key) ? key : null;
   const waiting = draft.suggestion && draft.suggestion.section === section ? draft.suggestion : null;
@@ -292,6 +307,9 @@ function SectionBlock({ proposal, draft, block, facts, canEdit, blocked, version
   const rewritable = useRef<HTMLParagraphElement>(null);
   // Claude's own wording for this section. Null means the text on screen is the form's, which is not in the draft to splice into.
   const claudeWrote = section ? draft.content?.[section] != null : false;
+
+  // Claude's part of the closing paragraph is the goals; the rest is our own wording.
+  const goals = key === "introduction" ? draft.content?.introduction?.goals.trimEnd() : undefined;
 
   // Paints the captured range so the highlight survives focus moving to the toolbar's input, which collapses the live selection.
   // Only one section's toolbar is ever open at a time (opening another closes the first), so one shared name is safe.
@@ -355,13 +373,13 @@ function SectionBlock({ proposal, draft, block, facts, canEdit, blocked, version
           )}
           {block.body && (
             <p ref={rewritable}>
-              <FactText text={block.body} facts={facts} />
+              <FactText text={block.body} facts={facts} sources={prefer(sources, OWN_FIELD[key])} worded={claudeWrote ? block.body : ""} />
             </p>
           )}
           {noApproach && <p className="text-sm text-destructive">No recommended approach yet: Claude&apos;s text had numbers that are not in your details.</p>}
           {block.after && !noApproach && (
             <p>
-              <FactText text={block.after} facts={facts} />
+              <FactText text={block.after} facts={facts} sources={prefer(sources, "Goals")} worded={goals} />
             </p>
           )}
         </div>
