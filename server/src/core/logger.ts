@@ -21,7 +21,7 @@ export const log = pino(
     ...(isDev
       ? // The request line says it all, so its fields are not printed again underneath.
         { transport: { target: "pino-pretty", options: { colorize: true, translateTime: "HH:MM:ss", ignore: "pid,hostname,req,res,responseTime,err" } } }
-      : { base: { service: "koya-server" }, timestamp: pino.stdTimeFunctions.isoTime, formatters: { level: (label: string) => ({ level: label }) } }),
+      : { base: { service: "pitchbase-server" }, timestamp: pino.stdTimeFunctions.isoTime, formatters: { level: (label: string) => ({ level: label }) } }),
   },
   // Tests print nothing.
   underTest ? { write: () => {} } : undefined,

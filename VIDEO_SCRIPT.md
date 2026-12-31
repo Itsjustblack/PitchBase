@@ -18,7 +18,7 @@ Speak slower than feels normal. If you lose your place, stop, breathe, and resta
 `[SLIDE 1]` *Smile. Friendly, not rushed.*
 
 > Hi, I'm Jason. /
-> I built an app for Koya Talent that turns **sales call notes** into a **client proposal**. //
+> I built Pitch Base, an app that turns **sales call notes** into a **client proposal**. //
 
 ## 2. The problem (0:10 to 0:26)
 

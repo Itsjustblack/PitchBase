@@ -21,7 +21,7 @@ export const request = (path: string, init: RequestInit) =>
 export const refusal = (res: Response, body: { error?: string } | null) => new ApiError(res.status, body?.error ?? "Something went wrong. Please try again.");
 
 // The tokens live in localStorage, so a script injected into our page could read them.
-const KEY = "koya.session";
+const KEY = "pitchbase.session";
 export type Session = { userId: string; accessToken: string; refreshToken: string; expiresAt: number };
 
 function parse(stored: string | null): Session | null {

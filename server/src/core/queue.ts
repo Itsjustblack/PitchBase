@@ -4,7 +4,7 @@ import { log, safeError } from "@/core/logger";
 import { within } from "@/core/within";
 
 /** Every queue and worker is made here, so they share a prefix and shut down together. */
-export function createQueues(redisUrl: string, prefix = "koya") {
+export function createQueues(redisUrl: string, prefix = "pitchbase") {
   const open: { close(): Promise<unknown> }[] = [];
   const connections: Redis[] = [];
   const queues = new Map<string, Queue>();

@@ -1,5 +1,5 @@
 {
-  "name": "@koya/client",
+  "name": "@pitchbase/client",
   "private": true,
   "type": "module",
   "scripts": {

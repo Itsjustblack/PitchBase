@@ -56,7 +56,8 @@ cp server/.env.example server/.env          # fill in
 cp client/.env.example client/.env.local    # fill in
 docker run -d --name pitchbase-redis -p 127.0.0.1:6390:6379 redis:6.2-alpine redis-server --appendonly yes --maxmemory-policy noeviction
 pnpm db:migrate
-pnpm dev                                    # client :3000, server :4000
+pnpm dev:server                             # first terminal, port 4000
+pnpm dev:client                             # second terminal, port 3000
 ```
 
 In Supabase:
@@ -146,9 +147,9 @@ The server runs on Railway, the client on Vercel, and Redis on redis.io. Put all
 
 | Setting | Value |
 |---|---|
-| Build command | `pnpm --filter @koya/server build` |
+| Build command | `pnpm --filter @pitchbase/server build` |
 | Pre-deploy command | `pnpm db:migrate` |
-| Start command | `pnpm --filter @koya/server start` |
+| Start command | `pnpm --filter @pitchbase/server start` |
 | Healthcheck path | `/health/live` |
 | Variables | everything in `server/.env.example`, plus `NODE_ENV=production` |
 

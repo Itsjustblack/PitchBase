@@ -63,7 +63,7 @@ export function InviteDialog() {
 
           <div className="grid gap-4 py-4">
             <FormError message={errors.root?.message} />
-            <Field label="Email" type="email" placeholder="them@koya.com" autoComplete="off" className="h-9" error={errors.email?.message} {...register("email")} />
+            <Field label="Email" type="email" placeholder="them@pitchbase.com" autoComplete="off" className="h-9" error={errors.email?.message} {...register("email")} />
             <div className="grid gap-1.5">
               <Label htmlFor="invite-role">Role</Label>
               <Controller

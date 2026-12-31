@@ -62,4 +62,4 @@ Warm regards,
 
 {{salesperson_name}}
 
-Koya Talent
+Pitch Base

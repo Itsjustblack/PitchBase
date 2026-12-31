@@ -1,5 +1,5 @@
 {
-  "name": "koya-proposal-app",
+  "name": "pitch-base",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.7.0",
@@ -7,16 +7,17 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter @koya/server --filter @koya/client dev",
-    "test": "pnpm --filter @koya/server test",
+    "dev:server": "pnpm --dir server dev",
+    "dev:client": "pnpm --dir client dev",
+    "test": "pnpm --filter @pitchbase/server test",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint .",
     "build": "pnpm --workspace-concurrency=1 -r build",
-    "db:migrate": "pnpm --filter @koya/server db:migrate",
-    "create-admin": "pnpm --filter @koya/server create-admin",
-    "test-notice": "pnpm --filter @koya/server test-notice",
-    "db:new": "pnpm --filter @koya/server db:new",
-    "compare-models": "pnpm --filter @koya/server compare-models"
+    "db:migrate": "pnpm --filter @pitchbase/server db:migrate",
+    "create-admin": "pnpm --filter @pitchbase/server create-admin",
+    "test-notice": "pnpm --filter @pitchbase/server test-notice",
+    "db:new": "pnpm --filter @pitchbase/server db:new",
+    "compare-models": "pnpm --filter @pitchbase/server compare-models"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
