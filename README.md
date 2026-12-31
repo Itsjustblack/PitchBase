@@ -34,7 +34,7 @@ Accounts are invite-only.
 | Data | Postgres, login and file storage on Supabase; Prisma 7 |
 | Queues and rate limits | Redis, BullMQ |
 | AI | Claude Haiku (reading notes), Claude Sonnet (writing the proposal) |
-| Email and errors | Resend, Sentry |
+| Email, errors and analytics | Resend, Sentry, Vercel Analytics |
 
 Haiku handles copying details into the form because it is cheap. Sonnet writes the proposal because the client reads it.
 
@@ -87,6 +87,9 @@ Each `.env.example` says where to find every value.
 | `RESEND_API_KEY`, `EMAIL_FROM` | Email |
 | `RESEND_WEBHOOK_SECRET` | Proves delivery reports come from Resend |
 | `SENTRY_DSN` | Optional; errors and logs |
+| `NODE_ENV`, `PORT` | `production` when live; the port defaults to 4000 |
+| `ANTHROPIC_EXTRACT_MODEL`, `ANTHROPIC_DRAFT_MODEL` | Optional; change the two Claude models |
+| `DATABASE_CA_CERT` | Optional; checks the database's certificate |
 | `AI_SPEND_ALERT_USD` | Monthly AI spend that triggers an alert (default 20) |
 
 | Client variable | What it is |
@@ -141,23 +144,36 @@ All routes except `/health` start with `/api`. Errors reply with `{ "error": "me
 
 ## Deploy
 
-The server runs on Railway, the client on Vercel, and Redis on redis.io. Put all three, and Supabase, in the same part of the world.
+The server runs on Brimble, the client on Vercel, and Redis on redis.io. Keep them, and Supabase, close together (for example, all in Europe).
 
-**Railway (server)**
+**Brimble (server)**: create a **Web service** and leave the root directory empty.
 
 | Setting | Value |
 |---|---|
+| Install command | `pnpm install --frozen-lockfile --filter @pitchbase/server...` |
 | Build command | `pnpm --filter @pitchbase/server build` |
-| Pre-deploy command | `pnpm db:migrate` |
-| Start command | `pnpm --filter @pitchbase/server start` |
-| Healthcheck path | `/health/live` |
-| Variables | everything in `server/.env.example`, plus `NODE_ENV=production` |
+| Start command | `pnpm --filter @pitchbase/server db:migrate && pnpm --filter @pitchbase/server start` |
+| Health check path | `/health/live` (not `/health`, which fails on a stuck email) |
+| Watch paths | `server/**`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.base.json`, `.node-version` |
+| Variables | everything in `server/.env.example`, with `NODE_ENV=production`; leave `PORT` out |
 
-**Vercel (client)**: set the root directory to `client` and add the variables in `client/.env.example`.
+**Vercel (client)**
+
+| Setting | Value |
+|---|---|
+| Root directory | `client`, with files outside it included |
+| Install command | `pnpm install --frozen-lockfile --filter @pitchbase/client...` |
+| Variables | everything in `client/.env.example`, plus `ENABLE_EXPERIMENTAL_COREPACK=1` |
+
+Set `NEXT_PUBLIC_API_URL` on Vercel to the server's address, and `CLIENT_URL` on Brimble to the client's. Redeploy after changing either. Turn on **Analytics** in the Vercel project.
 
 **Redis**: set the eviction policy to `noeviction`, or queued jobs can be dropped. Use a different database from your local one.
 
-**Resend**: verify your domain, then add a webhook to `<server>/api/webhooks/resend` for `email.sent`, `email.delivered`, `email.bounced`, `email.failed` and `email.suppressed`.
+**Supabase**: use a different project for live. A local server sharing the live database can pick up and send its waiting emails.
+
+**Resend**: verify your domain, then add a webhook to `<server>/api/webhooks/resend` for `email.sent`, `email.delivered`, `email.bounced`, `email.failed` and `email.suppressed`. Put its signing secret in `RESEND_WEBHOOK_SECRET`.
+
+**Check after deploying**: sign in, then look at Supabase > Logs > Auth. The address shown should be yours, not the server host's. Rate limits read it from the `x-real-ip` header.
 
 ## Brief
 
