@@ -322,11 +322,14 @@ function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked
   // What the reader has highlighted here, which is all Claude will be asked to replace.
   const readSelection = () => {
     const selection = window.getSelection();
-    const text = selection?.toString().trim() ?? "";
-    // Both ends must sit in the rewritable paragraph, or the quote would hold words the draft does not contain.
-    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
-    const inside = !!range && !!rewritable.current?.contains(range.commonAncestorContainer);
-    if (!inside || !claudeWrote || text.length <= 3 || text.length > MAX_QUOTE || !canEdit || blocked || !!waiting || !!asking) {
+    const selected = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    const paragraph = rewritable.current;
+    // Trimmed to the rewritable paragraph: the rest is wording the draft does not contain.
+    const range = paragraph && selected?.intersectsNode(paragraph) ? selected.cloneRange() : null;
+    if (range && !paragraph!.contains(range.startContainer)) range.setStart(paragraph!, 0);
+    if (range && !paragraph!.contains(range.endContainer)) range.setEnd(paragraph!, paragraph!.childNodes.length);
+    const text = range?.toString().trim() ?? "";
+    if (!range || !claudeWrote || text.length <= 3 || text.length > MAX_QUOTE || !canEdit || blocked || !!waiting || !!asking) {
       setPicked(null);
       return;
     }
@@ -334,6 +337,9 @@ function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked
     const box = range.getBoundingClientRect();
     setPicked({ quote: text, rect: { top: box.top + window.scrollY, left: box.left + window.scrollX, width: box.width, height: box.height }, range: range.cloneRange() });
   };
+
+  // A drag often ends past the text, so the release is heard anywhere on the page.
+  const watchSelection = () => document.addEventListener("mouseup", () => setTimeout(readSelection), { once: true });
 
   const askClaude = (instruction: string) => {
     if (!picked || !section) return;
@@ -365,7 +371,7 @@ function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked
       {editing ? (
         <SectionForm proposal={proposal} draft={draft} block={block} version={version} onClose={() => setEditing(false)} />
       ) : (
-        <div ref={body} onMouseUp={readSelection} onKeyUp={readSelection} className="grid gap-2 break-words whitespace-pre-wrap">
+        <div ref={body} onMouseDown={watchSelection} onKeyUp={readSelection} className="grid gap-2 break-words whitespace-pre-wrap">
           {block.lead && (
             <p>
               <FactText text={block.lead} facts={facts} />
