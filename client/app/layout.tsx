@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
+import { PageAnalytics } from "@/components/analytics";
 
 const geist = Geist({ variable: "--font-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({
@@ -28,6 +29,7 @@ export default function RootLayout({
 		>
 			<body className="flex min-h-full flex-col">
 				<Providers>{children}</Providers>
+				<PageAnalytics />
 			</body>
 		</html>
 	);
