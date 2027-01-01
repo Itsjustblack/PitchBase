@@ -65,6 +65,7 @@ const form = {
   clientEmail: "ada@acme.example",
   company: "Acme Foods",
   callDate: "2026-01-15",
+  title: "Stock Link",
   needs: "Orders are copied by hand every day",
   goals: "Cut order entry time in half",
   scope: "Connect the shop to the stock system",

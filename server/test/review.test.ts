@@ -272,7 +272,7 @@ describe("changing the text in review", () => {
   });
 
   it("never lets a reviewer change the form values or the material", async () => {
-    const res = await put("", { ...form, price: "$1", version: await version() }, amy);
+    const res = await put("", { ...form, title: "Order Sync", price: "$1", version: await version() }, amy);
     expect(res.status).toBe(403);
     expect((await post("/material/text", { requestKey: randomUUID(), kind: "CLIENT_INFO", text: "More" }, amy)).status).toBe(403);
     expect((await post("/draft", { requestKey: randomUUID() }, amy)).status).toBe(403);

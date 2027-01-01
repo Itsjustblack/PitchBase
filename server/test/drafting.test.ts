@@ -289,7 +289,7 @@ describe("archiving while Claude is writing", () => {
     t.claude.reply = () => "not json";
     await draft();
     const { body } = await request(t.app).get(`/api/proposals/${id}`).set(seller.header);
-    expect((await request(t.app).put(`/api/proposals/${id}`).set(seller.header).send({ ...body, price: "$51,000" })).status).toBe(204);
+    expect((await request(t.app).put(`/api/proposals/${id}`).set(seller.header).send({ ...body, title: "Order Sync", price: "$51,000" })).status).toBe(204);
     const release = hold();
     const retry = start(draft());
     await asked(2);

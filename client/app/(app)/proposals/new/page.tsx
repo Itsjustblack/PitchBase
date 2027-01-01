@@ -249,7 +249,7 @@ function Steps() {
                 <Alert>
                   <TriangleAlert className="text-warning" />
                   <AlertDescription className="grid gap-1.5">
-                    <span className="font-medium text-foreground">{values.title.trim() ? "This client already has a proposal with this title." : "This client already has a proposal, and this one has no title to tell them apart."}</span>
+                    <span className="font-medium text-foreground">This client already has a proposal with the same or a similar title.</span>
                     <span>If this is different work, go back to Project and change the title.</span>
                     {warned.proposals.map((p) => (
                       <span key={p.id} className="flex flex-wrap items-center gap-2">

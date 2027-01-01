@@ -34,6 +34,7 @@ const form = {
   jobTitle: "",
   industry: "",
   callDate: "2026-01-15",
+  title: "Stock Link",
   needs: "Orders are copied by hand every day",
   goals: "Cut order entry time by 50%",
   scope: "Connect 3 shops to the stock system",
@@ -311,6 +312,12 @@ describe("changing the form", () => {
     await save({ company: "Zed Ltd" });
     expect((await content()).scope).toBeNull();
     expect((await content()).deliverables).toBe(wording.deliverables);
+  });
+
+  it("asks for a title when an older proposal has none", async () => {
+    await t.db.proposal.update({ where: { id }, data: { title: "" } });
+    expect((await save({ title: "" })).status).toBe(400);
+    expect((await save({ title: "Order Sync" })).status).toBe(204);
   });
 
   it("keeps the title out of the wording: a new one changes the heading alone", async () => {

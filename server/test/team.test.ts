@@ -181,6 +181,7 @@ describe("proposals", () => {
       clientEmail: "grace@client.example",
       company: "Client Co",
       callDate: "2026-01-15",
+      title: "Engineer Hiring",
       needs: "They need help hiring good engineers quickly",
       goals: "Fill three open engineering roles this quarter",
       scope: "Source, screen and shortlist engineering candidates",
