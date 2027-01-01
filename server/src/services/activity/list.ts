@@ -8,7 +8,7 @@ import type { Prisma } from "@/generated/prisma/client";
 // Only the server checks this query.
 const activityQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(10_000).default(1),
-  limit: z.coerce.number().pipe(z.literal(ACTIVITY_LIMITS)).default(20),
+  limit: z.coerce.number().pipe(z.literal(ACTIVITY_LIMITS)).default(10),
   /** Admins only; the server drops both for anyone else. */
   email: z.string().trim().max(254).optional(),
   proposalId: z.uuid().optional(),

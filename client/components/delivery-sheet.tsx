@@ -28,10 +28,11 @@ export function DeliverySheet({ proposal }: { proposal: Proposal }) {
   const [resendTo, setResendTo] = useState(proposal.clientEmail);
   const [asking, setAsking] = useState(false);
   const [badAddress, setBadAddress] = useState(false);
+  const isOwner = me.role === "salesperson" && proposal.ownerId === me.id;
   const linkPath = `/api/proposals/${proposal.id}/client-link`;
   const sendPath = `/api/proposals/${proposal.id}/send`;
 
-  const link = useQuery({ queryKey: ["proposals", "client-link", proposal.id], queryFn: () => api<ClientLink>(linkPath), enabled: open && me.role === "admin" });
+  const link = useQuery({ queryKey: ["proposals", "client-link", proposal.id], queryFn: () => api<ClientLink>(linkPath), enabled: open && (me.role === "admin" || isOwner) });
   const state = useQuery({
     queryKey: ["proposals", "send", proposal.id, proposal.stage],
     queryFn: () => api<SendState>(sendPath),
@@ -50,7 +51,6 @@ export function DeliverySheet({ proposal }: { proposal: Proposal }) {
   // Nothing has been sent and there is no link yet, so there is nothing to show.
   if (!latest && !LINK_STAGES.includes(proposal.stage)) return null;
 
-  const isOwner = me.role === "salesperson" && proposal.ownerId === me.id;
   const canResend = isOwner && !proposal.archived && (RESEND_STAGES as readonly string[]).includes(proposal.stage);
   const resendAddress = resendTo.trim() || proposal.clientEmail;
   const differentAddress = resendAddress !== proposal.clientEmail;
@@ -88,15 +88,35 @@ export function DeliverySheet({ proposal }: { proposal: Proposal }) {
         <div className="grid gap-5 p-4">
           <FormError message={(state.error ?? link.error ?? turn.error ?? resend.error)?.message} />
 
-          {latest && (
+          {url && (
             <section className="grid gap-2">
+              <h3 className="label-mono text-muted-foreground">Client link</h3>
+              <div className="flex items-start gap-2">
+                <p className="min-w-0 flex-1 break-all text-sm">{url}</p>
+                <CopyButton value={url} label="client link" />
+              </div>
+              <p className="text-sm text-muted-foreground">{standing}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" nativeButton={false} render={<a href={url} target="_blank" rel="noreferrer" />}>
+                  <ExternalLink /> Open it
+                </Button>
+                {me.role === "admin" && !proposal.archived && (
+                  <Button variant="outline" size="sm" disabled={turn.isPending} onClick={() => (off ? turn.mutate(false) : setClosing(true))}>
+                    {off ? "Switch link on" : "Switch link off"}
+                  </Button>
+                )}
+              </div>
+            </section>
+          )}
+
+          {latest && (
+            <section className={`grid gap-2 ${url ? "border-t pt-4" : ""}`}>
               <h3 className="label-mono text-muted-foreground">Last send</h3>
               <dl className="grid divide-y divide-border/25">
                 {[
                   ["To", latest.to !== proposal.clientEmail ? `${latest.to}, not the address on the proposal` : latest.to],
-                  ["Copied", latest.cc ? `${latest.cc} (the salesperson)` : "No one"],
                   ["When", new Date(latest.at).toLocaleString()],
-                  ["Result", latest.status],
+                  ["Status", latest.status.replace("_", " ").toUpperCase()],
                   ...(latest.reason ? [["Why", latest.reason]] : []),
                 ].map(([label, value]) => (
                   <div key={label} className="grid gap-0.5 py-2 first:pt-0 last:pb-0">
@@ -120,27 +140,6 @@ export function DeliverySheet({ proposal }: { proposal: Proposal }) {
               <Button size="sm" className="justify-self-start" disabled={resend.isPending || !state.data} onClick={() => (z.email().safeParse(resendAddress).success ? setAsking(true) : setBadAddress(true))}>
                 <Send /> Resend to the client
               </Button>
-            </section>
-          )}
-
-          {me.role === "admin" && url && (
-            <section className="grid gap-2 border-t pt-4">
-              <h3 className="label-mono text-muted-foreground">Client link</h3>
-              <div className="flex items-start gap-2">
-                <p className="min-w-0 flex-1 break-all text-sm">{url}</p>
-                <CopyButton value={url} label="client link" />
-              </div>
-              <p className="text-sm text-muted-foreground">{standing}</p>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" nativeButton={false} render={<a href={url} target="_blank" rel="noreferrer" />}>
-                  <ExternalLink /> Open it
-                </Button>
-                {!proposal.archived && (
-                  <Button variant="outline" size="sm" disabled={turn.isPending} onClick={() => (off ? turn.mutate(false) : setClosing(true))}>
-                    {off ? "Switch link on" : "Switch link off"}
-                  </Button>
-                )}
-              </div>
             </section>
           )}
         </div>

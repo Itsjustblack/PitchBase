@@ -1,6 +1,7 @@
 export const TeamMessages = {
   NO_SUCH_PERSON: "No such person.",
   LAST_ADMIN: "This is the last admin. Make someone else an admin first.",
+  NOT_YOUR_OWN_ROLE: "You cannot change your own role. Ask another admin.",
   alreadyOnTeam: (email: string) => `${email} is already on the team.`,
   alreadyInvited: (email: string) => `${email} is already invited. Press Resend.`,
   inviteNotSent: (email: string, reason: string) => `${email} is on the list, but the invite email did not go out: ${reason} Press Resend.`,

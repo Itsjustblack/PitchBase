@@ -1,11 +1,11 @@
 "use client";
 
-import { ROLES, type Role } from "@/lib/contracts/account";
 import { teamMemberSchema, type TeamMember } from "@/lib/contracts/team";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MoreHorizontal, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { ChangeRoleDialog } from "@/components/change-role-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormError } from "@/components/form-error";
 import { InviteDialog, ROLE_LABELS } from "@/components/invite-dialog";
@@ -268,12 +268,13 @@ function Member({ member }: { member: TeamMember }) {
   const me = useMe();
   const queries = useQueryClient();
   const [ask, setAsk] = useState<Ask | null>(null);
+  const [changingRole, setChangingRole] = useState(false);
 
   const act = useMutation({
     mutationFn: ({ path, body }: { path: string; body?: object; done: string }) => api(`/api/team/${id}${path}`, { method: "POST", body: body && JSON.stringify(body) }),
     onSuccess: (_, { done }) => toast.success(done),
     onError: (error) => toast.error(error.message),
-    // We may have revoked ourselves or changed our own role.
+    // We may have revoked ourselves.
     onSettled: () => Promise.all([queries.invalidateQueries({ queryKey: ["team"] }), queries.invalidateQueries({ queryKey: ["me"] })]),
   });
 
@@ -288,21 +289,6 @@ function Member({ member }: { member: TeamMember }) {
       destructive: true,
       run: () => act.mutate({ path: "/revoke", done: "Access revoked" }),
     });
-
-  const askRole = (next: Role) =>
-    setAsk({
-      title: `Change ${who} to ${ROLE_LABELS[next].toLowerCase()}?`,
-      description:
-        self
-          ? "This is you. You can no longer approve or manage the team, so an owner waiting for you can swap you. Approvals you already gave still count."
-          : next === "admin"
-          ? "Their proposals stay theirs, but they can no longer edit or send them. An admin can assign them to a salesperson."
-          : "They can no longer approve, so an owner waiting for them can swap them. Approvals already given still count. Their own proposals are theirs to edit and send again.",
-      confirmLabel: `Make ${ROLE_LABELS[next].toLowerCase()}`,
-      run: () => act.mutate({ path: "/role", body: { role: next }, done: "Role changed" }),
-    });
-
-  const otherRole = ROLES.find((option) => option !== role)!;
 
   return (
     <TableRow className="border-border/60">
@@ -337,7 +323,10 @@ function Member({ member }: { member: TeamMember }) {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {status === "invited" && <DropdownMenuItem onClick={() => act.mutate({ path: "/resend", done: "Invite sent again" })}>Resend invite</DropdownMenuItem>}
-            <DropdownMenuItem onClick={() => askRole(otherRole)}>Make {ROLE_LABELS[otherRole].toLowerCase()}</DropdownMenuItem>
+            {/* Nobody changes their own role; the server refuses it too. */}
+            <DropdownMenuItem disabled={self} onClick={() => setChangingRole(true)}>
+              Change role
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onClick={askRevoke}>
               Revoke access
@@ -345,6 +334,7 @@ function Member({ member }: { member: TeamMember }) {
           </DropdownMenuContent>
         </DropdownMenu>
 
+        {changingRole && <ChangeRoleDialog member={member} onClose={() => setChangingRole(false)} />}
         {ask && (
           <ConfirmDialog
             open

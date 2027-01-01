@@ -359,3 +359,13 @@ model Email {
   @@index([status])
   @@map("emails")
 }
+
+/// Replies our server sent in one hour, for the status page. A failure is a 5xx.
+model RequestCount {
+  /// Start of the hour.
+  hour   DateTime @id @db.Timestamptz
+  ok     Int      @default(0)
+  failed Int      @default(0)
+
+  @@map("request_counts")
+}
