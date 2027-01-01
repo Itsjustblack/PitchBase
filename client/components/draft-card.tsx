@@ -434,6 +434,22 @@ function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked
 
       {waiting &&
         (() => {
+          const discard = () => {
+            onDecide({ action: "discard", key: waiting.key });
+            setBaseline(null);
+          };
+          if (draft.content && show(waiting.value).trim() === show(draft.content[waiting.section]).trim())
+            return (
+              <div className="grid justify-items-start gap-2 border border-dashed p-3">
+                <p className="text-sm font-medium">Claude made no changes.</p>
+                <p className="text-sm text-muted-foreground">It sent back the same text. It keeps the facts from your form as they are. Ask in other words, or edit it by hand.</p>
+                {canEdit && (
+                  <Button size="sm" variant="outline" disabled={deciding} onClick={discard}>
+                    OK
+                  </Button>
+                )}
+              </div>
+            );
           const changed = baseline !== null ? diffText(baseline, show(waiting.value)) : null;
           return (
             <div className="grid gap-2 border border-dashed p-3">
@@ -471,10 +487,7 @@ function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked
                     size="sm"
                     variant="outline"
                     disabled={deciding}
-                    onClick={() => {
-                      onDecide({ action: "discard", key: waiting.key });
-                      setBaseline(null);
-                    }}
+                    onClick={discard}
                   >
                     Discard
                   </Button>
