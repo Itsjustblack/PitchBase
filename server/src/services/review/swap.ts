@@ -6,6 +6,7 @@ import { logActivity } from "@/repository/activity";
 import { findProposal } from "@/repository/proposal";
 import { assertNotArchived, assertOwner, notArchived } from "@/services/proposal/access";
 import { joinedAdmin, tell, withPeople, type ReviewDeps } from "@/services/review/people";
+import { currentReviewer } from "@/services/review/utils";
 
 // Only the server checks this body; it replaces a reviewer who can no longer approve.
 const swapSchema = z.object({ from: z.uuid(), to: z.uuid("Choose an admin") });
@@ -27,17 +28,20 @@ export async function swapReviewer(deps: ReviewDeps, user: Me, proposalId: strin
   const next = await db.user.findFirst({ where: { id: to, ...joinedAdmin } });
   if (!next || to === user.id || tagged) throw new HttpError(400, ReviewMessages.CHOOSE_ANOTHER_ADMIN);
 
-  await db.$transaction(async (tx) => {
+  const current = await db.$transaction(async (tx) => {
     const { count } = await tx.proposal.updateMany({ where: { id, stage: "in_review", ...notArchived }, data: { updatedAt: new Date() } });
     if (!count) throw new HttpError(409, ReviewMessages.STALE);
     const { count: removed } = await tx.reviewer.deleteMany({ where: { proposalId: id, userId: from } });
-    if (!removed) return;
+    if (!removed) return null;
     await tx.reviewer.create({ data: { proposalId: id, userId: to, position: old.position } });
     await logActivity(tx, { actorId: user.id, action: "reviewer_swapped", proposalId: id, detail: `${old.user.name} to ${next.name}` });
+    return currentReviewer(await findProposal(tx, id, withPeople));
   });
-  await tell(deps, [to], {
-    eventKey: `tagged:${id}:${proposal.submittedAt!.getTime()}`,
-    message: `${user.name} asks you to review the proposal for ${company}`,
+  // Told only when it now needs someone new; anyone else hears when it reaches them.
+  if (!current || current === currentReviewer(proposal)) return;
+  await tell(deps, [current], {
+    eventKey: `turn:${id}:${current}:${proposal.version}:${proposal.submittedAt!.getTime()}`,
+    message: `${user.name} asks you to approve the proposal for ${company}`,
     path: `/proposals/${id}`,
   });
 }

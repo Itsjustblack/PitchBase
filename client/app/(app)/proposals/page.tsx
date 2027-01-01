@@ -61,7 +61,7 @@ export default function Proposals() {
         {[
           { label: `${mine}drafts`, count: list.data?.cards.drafts, red: false },
           { label: `${mine}failed sends`, count: list.data?.cards.failed, red: !!list.data?.cards.failed },
-          ...(me.role === "admin" ? [{ label: "waiting for my review", count: list.data?.cards.review, red: false }] : []),
+          ...(me.role === "admin" ? [{ label: "pending my approval", count: list.data?.cards.review, red: false }] : []),
         ].map((card) => (
           <div key={card.label} className="grid gap-2 bg-card p-4">
             <p className="label-mono text-muted-foreground">{card.label}</p>
@@ -117,7 +117,7 @@ export default function Proposals() {
                       )}
                       {p.title && <span className="block font-normal text-muted-foreground">{p.title}</span>}
                       <span className="block font-normal text-muted-foreground sm:hidden">{p.clientName}</span>
-                      {p.yourTurn && <span className="block font-normal text-warning">Your turn to review</span>}
+                      {p.yourTurn && <span className="block font-normal text-warning">Pending your approval</span>}
                     </TableCell>
                     <TableCell className="hidden px-4 py-3 wrap-anywhere whitespace-normal text-muted-foreground sm:table-cell">{p.clientName}</TableCell>
                     <TableCell className="hidden px-4 py-3 wrap-anywhere whitespace-normal text-muted-foreground md:table-cell">

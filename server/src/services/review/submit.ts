@@ -55,6 +55,7 @@ export async function submitForReview(deps: ReviewDeps, user: Me, proposalId: st
     return true;
   });
   if (submitted) {
-    await tell(deps, reviewerIds, { eventKey: `tagged:${id}:${submittedAt.getTime()}`, message: `${user.name} asks you to review the proposal for ${company}`, path: `/proposals/${id}` });
+    // The others are told when it reaches them; before that they could not approve it.
+    await tell(deps, reviewerIds.slice(0, 1), { eventKey: `tagged:${id}:${submittedAt.getTime()}`, message: `${user.name} asks you to approve the proposal for ${company}`, path: `/proposals/${id}` });
   }
 }

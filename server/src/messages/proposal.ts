@@ -9,7 +9,7 @@ export const ProposalMessages = {
   BEING_SENT: "This proposal is being sent. Try again when it has finished.",
   LOCKED_AT_STAGE: "This proposal is locked at this stage and cannot be changed.",
   NO_LONGER_IN_REVIEW_UNSAVED: "This proposal is no longer in review, so nothing was saved. Copy what you typed.",
-  IN_REVIEW_NOT_YOUR_TURN: "This proposal is in review. Only the reviewer whose turn it is can change it.",
+  IN_REVIEW_NOT_YOUR_TURN: "This proposal is in review. Only the admin looking at it now can change it.",
   STALE_EDIT: "This proposal changed after you opened it. Copy what you typed, close the editor and make your change on the latest version.",
   STALE_RELOAD: "This proposal changed after you opened it. Reload the page, then try again.",
   STILL_WRITING_SAVE: "Claude is still writing. Wait for it to finish, then save again.",
