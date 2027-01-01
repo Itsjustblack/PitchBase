@@ -168,6 +168,26 @@ describe("creating a proposal", () => {
   });
 });
 
+describe("two proposals for one client", () => {
+  const titles = async (body: object) =>
+    (await request(t.app).post("/api/proposals/existing").set(seller.header).send({ clientEmail: "ada@acme.example", company: "Acme Foods", ...body })).body.proposals.map((p: { title: string }) => p.title);
+
+  it("are flagged only when the title is the same too, or missing", async () => {
+    await create(seller, form({ title: "Order Sync" }));
+    await create(seller, form({ title: "Warehouse Report" }));
+    expect(await titles({ title: "Staff Training" })).toEqual([]);
+    expect(await titles({ title: " order-sync " })).toEqual(["Order Sync"]);
+    expect((await titles({ title: "" })).sort()).toEqual(["Order Sync", "Warehouse Report"]);
+    expect(await titles({ title: "Order Sync", clientEmail: "bo@other.example", company: "Other" })).toEqual([]);
+  });
+
+  it("are flagged when the other one is past the first five", async () => {
+    await create(seller, form({ title: "Order Sync" }));
+    for (let i = 0; i < 6; i++) await create(seller, form({ title: `Other ${i}` }));
+    expect(await titles({ title: "Order Sync" })).toEqual(["Order Sync"]);
+  });
+});
+
 describe("who sees what", () => {
   it("gives a salesperson only name, company and stage of a colleague's proposal", async () => {
     const colleague = await t.addUser("salesperson");

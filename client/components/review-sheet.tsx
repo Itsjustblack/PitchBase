@@ -1,15 +1,16 @@
 "use client";
 
 import { type Draft } from "@/lib/contracts/draft";
-import { MAX_COMMENT } from "@/lib/contracts/edit";
+import { MAX_REVIEW_COMMENT } from "@/lib/contracts/edit";
 import { type Proposal } from "@/lib/contracts/proposal";
 import { type Review } from "@/lib/contracts/review";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCheck, MessageSquare, Quote, Undo2, UserRoundPlus } from "lucide-react";
+import { Check, CheckCheck, MessageSquare, Quote, Undo2, UserRoundPlus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormError } from "@/components/form-error";
 import { Loading } from "@/components/loading";
+import { composeComment, ReviewComment, type Quoted } from "@/components/review-comment";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -34,7 +35,7 @@ const howLong = (ms: number) => {
   return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
 };
 
-/** Who must approve, whose turn it is, and what each person can do. */
+/** Who must approve, who already has, and what each person can do. */
 export function ReviewSheet({ proposal }: { proposal: Proposal }) {
   const me = useMe();
   const queries = useQueryClient();
@@ -46,10 +47,15 @@ export function ReviewSheet({ proposal }: { proposal: Proposal }) {
   const [withdrawing, setWithdrawing] = useState(false);
   const review = useQuery({ queryKey: ["proposals", "review", proposal.id], queryFn: () => api<Review>(path) });
   const draft = useQuery({ queryKey: ["proposals", "draft", proposal.id], queryFn: () => api<Draft>(`/api/proposals/${proposal.id}/draft`) });
-  const [comment, setComment] = useState("");
+  const [general, setGeneral] = useState("");
+  const [quotes, setQuotes] = useState<Quoted[]>([]);
+  const comment = composeComment(quotes, general);
   const act = useMutation({
     mutationFn: ({ to, body = {} }: { to: string; body?: object }) => api(`${path}${to}`, { method: "POST", body: JSON.stringify(body) }),
-    onSuccess: () => setComment(""),
+    onSuccess: () => {
+      setGeneral("");
+      setQuotes([]);
+    },
     onSettled: () => queries.invalidateQueries({ queryKey: ["proposals"] }),
   });
 
@@ -64,15 +70,22 @@ export function ReviewSheet({ proposal }: { proposal: Proposal }) {
 
   // The oldest of the reads: if the screen is behind, the server refuses.
   const version = Math.min(r.version, d.version, proposal.version);
-  const current = r.reviewers.find((reviewer) => reviewer.id === r.currentId);
+  const pending = r.reviewers.filter((reviewer) => !reviewer.approved);
+  // Picked, but the server takes approvals one at a time.
+  const notYet = inReview && !proposal.archived && !myTurn && pending.some((reviewer) => reviewer.id === me.id);
   const unready = d.suggestion ? "Keep or discard the new text before you approve." : d.status === "drafting" && !d.stale ? "Claude is still writing." : null;
-  const label = submitting ? "Submit for approval" : myTurn ? "Your review" : "Review";
+  // Newest first, so sending it for approval again clears this.
+  const request = submitting && r.events[0]?.action === "changes_requested" ? r.events[0] : undefined;
+  const said = !!general.trim() || quotes.some((q) => q.note.trim());
+  const unsaid = quotes.some((q) => !q.note.trim());
+  const tooLong = comment.length > MAX_REVIEW_COMMENT;
+  const label = request ? "Changes requested" : submitting ? "Submit for approval" : myTurn ? "Your review" : "Review";
 
   const status = (reviewer: Review["reviewers"][number]) => {
     if (proposal.stage === "draft") return null;
     if (reviewer.approved) return <Badge variant="success">Approved</Badge>;
     if (!inReview) return null;
-    return reviewer.id === r.currentId ? <Badge variant="warning">Reviewing now</Badge> : <Badge variant="outline">Waiting</Badge>;
+    return <Badge variant="warning">Pending approval</Badge>;
   };
 
   return (
@@ -88,7 +101,7 @@ export function ReviewSheet({ proposal }: { proposal: Proposal }) {
       <SheetTrigger
         render={
           <Button variant={submitting || myTurn ? "default" : "outline"} size="sm">
-            {submitting ? <UserRoundPlus /> : <CheckCheck />} {label}
+            {request ? <MessageSquare /> : submitting ? <UserRoundPlus /> : <CheckCheck />} {label}
           </Button>
         }
       />
@@ -96,12 +109,23 @@ export function ReviewSheet({ proposal }: { proposal: Proposal }) {
         <SheetHeader className="border-b">
           <SheetTitle>{label}</SheetTitle>
           <SheetDescription>
-            {submitting ? "Tag the admins who must approve. They review in the order you tick them." : inReview && current ? `Waiting for ${current.name}.` : "Who approved this, and when."}
+            {request ? "Make the changes below, then send it for approval again." : submitting ? "Choose the admins who need to approve this." : myTurn ? "Pending your approval." : inReview ? `Pending approval from ${pending.map((reviewer) => reviewer.name).join(", ")}.` : "Who approved this, and when."}
           </SheetDescription>
         </SheetHeader>
 
         <div className="grid gap-5 p-4">
           <FormError message={act.error?.message} />
+
+          {request && (
+            <section className="grid gap-3 border border-warning/40 bg-warning/10 p-3">
+              <div className="grid gap-0.5">
+                <p className="text-sm font-medium break-words">{request.by} asked for changes</p>
+                <p className="text-xs text-muted-foreground">{new Date(request.at).toLocaleString()}</p>
+              </div>
+              <ReviewComment text={request.detail} />
+            </section>
+          )}
+          {request && <h3 className="label-mono text-muted-foreground">Who needs to approve</h3>}
 
           {submitting ? (
             <Submit
@@ -116,14 +140,11 @@ export function ReviewSheet({ proposal }: { proposal: Proposal }) {
               {r.reviewers.length > 0 && (
                 <section className="grid gap-2">
                   <h3 className="label-mono text-muted-foreground">Approvals needed</h3>
-                  <ol className="grid gap-px bg-border">
-                    {r.reviewers.map((reviewer, i) => (
+                  <ul className="grid gap-px bg-border">
+                    {r.reviewers.map((reviewer) => (
                       <li key={reviewer.id} className="grid gap-1.5 bg-background p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="flex items-center gap-2 break-words">
-                            <span className="flex size-5 shrink-0 items-center justify-center border text-xs tabular-nums">{reviewer.approved ? <Check className="size-3" /> : i + 1}</span>
-                            {reviewer.name}
-                          </span>
+                          <span className="break-words">{reviewer.name}</span>
                           {status(reviewer)}
                         </div>
                         {!reviewer.able && <p className="text-xs text-warning">They can no longer approve.</p>}
@@ -132,7 +153,8 @@ export function ReviewSheet({ proposal }: { proposal: Proposal }) {
                         )}
                       </li>
                     ))}
-                  </ol>
+                  </ul>
+                  {notYet && <p className="text-sm text-muted-foreground">Another admin is looking at this now. We will tell you when you can approve it.</p>}
                   {r.approvedAfterMs !== null && <p className="text-xs text-muted-foreground">Approved {howLong(r.approvedAfterMs)} after the form was saved.</p>}
                 </section>
               )}
@@ -142,28 +164,52 @@ export function ReviewSheet({ proposal }: { proposal: Proposal }) {
                   <h3 className="label-mono text-muted-foreground">Your decision</h3>
                   {d.budgetShown && <p className="text-sm text-warning">The private budget figure appears in the text.</p>}
                   {unready && <p className="text-sm text-warning">{unready}</p>}
+                  {quotes.map((q) => (
+                    <div key={q.id} className="grid gap-2 border p-3">
+                      <div className="flex items-start gap-2">
+                        <blockquote className="min-w-0 flex-1 border-l-2 border-warning pl-2.5 text-sm break-words text-muted-foreground italic">“{q.text}”</blockquote>
+                        <Button variant="ghost" size="icon-sm" aria-label="Remove this passage" onClick={() => setQuotes((was) => was.filter((x) => x.id !== q.id))}>
+                          <X />
+                        </Button>
+                      </div>
+                      <Textarea
+                        autoFocus
+                        rows={2}
+                        aria-label="Comment on this passage"
+                        placeholder="What should change here?"
+                        value={q.note}
+                        onChange={(e) => setQuotes((was) => was.map((x) => (x.id === q.id ? { ...x, note: e.target.value } : x)))}
+                      />
+                    </div>
+                  ))}
+                  <QuoteIntoComment onQuote={(text) => setQuotes((was) => [...was, { id: crypto.randomUUID(), text, note: "" }])} />
                   <label className="grid gap-1.5 text-sm">
                     <span className="flex items-center gap-1.5">
-                      <MessageSquare className="size-3.5 text-muted-foreground" /> Comment
+                      <MessageSquare className="size-3.5 text-muted-foreground" /> {quotes.length ? "Anything else" : "Comment"}
                     </span>
                     <Textarea
                       rows={4}
-                      maxLength={MAX_COMMENT}
-                      placeholder="Needed to request changes."
-                      value={comment}
-                      onChange={(e) => setComment(e.target.value)}
+                      maxLength={MAX_REVIEW_COMMENT}
+                      placeholder={quotes.length ? "Optional." : "Needed to request changes."}
+                      value={general}
+                      onChange={(e) => setGeneral(e.target.value)}
                     />
                   </label>
-                  <QuoteIntoComment onQuote={(quoted) => setComment((was) => `${was ? `${was}\n\n` : ""}${quoted}`)} />
                   <div className="flex flex-wrap gap-2">
-                    <Button disabled={act.isPending || !!unready} onClick={() => setApproving(true)}>
+                    <Button disabled={act.isPending || !!unready || unsaid || tooLong} onClick={() => setApproving(true)}>
                       <Check /> Approve
                     </Button>
-                    <Button variant="outline" disabled={act.isPending || !comment.trim()} onClick={() => act.mutate({ to: "/changes", body: { version, comment } })}>
+                    <Button variant="outline" disabled={act.isPending || !said || unsaid || tooLong} onClick={() => act.mutate({ to: "/changes", body: { version, comment } })}>
                       Request changes
                     </Button>
                   </div>
-                  {!comment.trim() && <p className="text-xs text-muted-foreground">Say what needs to change before you can send it back.</p>}
+                  {tooLong ? (
+                    <p className="text-xs text-destructive">Your comments are too long. Shorten them or remove a passage.</p>
+                  ) : unsaid ? (
+                    <p className="text-xs text-muted-foreground">Write a comment for each passage, or remove it.</p>
+                  ) : (
+                    !said && <p className="text-xs text-muted-foreground">Say what needs to change before you can send it back.</p>
+                  )}
                 </section>
               )}
 
@@ -187,7 +233,7 @@ export function ReviewSheet({ proposal }: { proposal: Proposal }) {
                             <p className="text-xs text-muted-foreground">
                               {event.by} · {new Date(event.at).toLocaleString()}
                             </p>
-                            {event.detail && <p className="border-l-2 pl-2.5 text-sm break-words whitespace-pre-wrap text-muted-foreground">{event.detail}</p>}
+                            {event.detail && <ReviewComment text={event.detail} className="mt-1" />}
                           </div>
                         </li>
                       );
@@ -228,15 +274,18 @@ export function ReviewSheet({ proposal }: { proposal: Proposal }) {
   );
 }
 
+/** The longest passage kept; a longer one is cut. */
+const MAX_QUOTED = 400;
+
 /** What is highlighted in the proposal now; empty for a highlight anywhere else. */
 function highlighted() {
   const selection = window.getSelection();
-  const text = selection?.toString().trim() ?? "";
+  const text = selection?.toString().trim().replace(/^- /, "") ?? "";
   const inside = selection?.anchorNode?.parentElement?.closest(".proposal-doc");
-  return inside && text.length > 3 ? text.slice(0, MAX_COMMENT - 40) : "";
+  return inside && text.length > 3 ? text.replace(/\s+/g, " ").slice(0, MAX_QUOTED) : "";
 }
 
-/** Pulls whatever the reviewer highlighted in the proposal into their comment, as a quote. */
+/** Pulls whatever the reviewer highlighted in the proposal into the panel, to comment on. */
 function QuoteIntoComment({ onQuote }: { onQuote: (text: string) => void }) {
   const [picked, setPicked] = useState(highlighted);
   // Kept after the highlight is gone, since pressing anything else on the page clears it.
@@ -252,20 +301,20 @@ function QuoteIntoComment({ onQuote }: { onQuote: (text: string) => void }) {
         size="sm"
         disabled={!picked}
         onClick={() => {
-          onQuote(`> ${picked}\n`);
+          onQuote(picked);
           setPicked("");
         }}
       >
-        <Quote /> Quote the highlighted text
+        <Quote /> Comment on the highlighted text
       </Button>
-      <p className="line-clamp-2 text-xs text-muted-foreground">{picked ? `"${picked}"` : "Highlight a passage in the proposal to quote it here."}</p>
+      <p className="line-clamp-2 text-xs text-muted-foreground">{picked ? `“${picked}”` : "Highlight a passage in the proposal to comment on it."}</p>
     </div>
   );
 }
 
 const useColleagues = () => useQuery({ queryKey: ["reviewer-choices"], queryFn: () => api<{ id: string; name: string }[]>("/api/reviewer-choices") });
 
-/** Reviewers take turns in the order they are ticked. */
+/** Picks who must approve. */
 function Submit({ last, disabled, noDraft, onSubmit }: { last: string[]; disabled: boolean; noDraft: boolean; onSubmit: (ids: string[]) => void }) {
   const colleagues = useColleagues();
   const [picked, setPicked] = useState(last);
@@ -281,12 +330,10 @@ function Submit({ last, disabled, noDraft, onSubmit }: { last: string[]; disable
       {!!colleagues.data?.length && (
         <div className="grid gap-px bg-border">
           {colleagues.data.map((c) => {
-            const turn = chosen.indexOf(c.id);
             return (
               <label key={c.id} className="flex cursor-pointer items-center gap-2.5 bg-background p-3 text-sm hover:bg-accent">
-                <Checkbox checked={turn >= 0} onCheckedChange={(on) => setPicked(on ? [...chosen, c.id] : chosen.filter((id) => id !== c.id))} />
+                <Checkbox checked={chosen.includes(c.id)} onCheckedChange={(on) => setPicked(on ? [...chosen, c.id] : chosen.filter((id) => id !== c.id))} />
                 <span className="flex-1 break-words">{c.name}</span>
-                {turn >= 0 && <Badge variant="outline">turn {turn + 1}</Badge>}
               </label>
             );
           })}

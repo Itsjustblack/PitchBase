@@ -2,7 +2,6 @@
 
 import { EDITABLE_STAGES } from "@/lib/contracts/edit";
 import { type Proposal } from "@/lib/contracts/proposal";
-import { type Review } from "@/lib/contracts/review";
 import { type SendState } from "@/lib/contracts/sending";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Clock, Info, TriangleAlert } from "lucide-react";
@@ -25,11 +24,7 @@ export function StageBanner({ proposal }: { proposal: Proposal }) {
   const me = useMe();
   const { stage } = proposal;
   const state = useQuery({ queryKey: ["proposals", "send", proposal.id, stage], queryFn: () => api<SendState>(`/api/proposals/${proposal.id}/send`) });
-  // The same read as the review panel, so both change together.
-  const review = useQuery({ queryKey: ["proposals", "review", proposal.id], queryFn: () => api<Review>(`/api/proposals/${proposal.id}/review`) });
   const latest = state.data?.latest;
-  // Newest first, so sending it for review again clears this.
-  const event = review.data?.events[0];
   const owner = me.role === "salesperson" && proposal.ownerId === me.id;
   const canEdit = owner && !proposal.archived && EDITABLE_STAGES.includes(stage);
 
@@ -63,12 +58,8 @@ export function StageBanner({ proposal }: { proposal: Proposal }) {
     detail = canEdit ? "Changing anything now returns it to Draft and clears the approvals." : "";
   } else if (stage === "in_review") {
     tone = "warning";
-    title = "In review";
-    detail = "Only the reviewer whose turn it is can change the wording.";
-  } else if (stage === "draft" && event?.action === "changes_requested") {
-    tone = "warning";
-    title = `${event.by} asked for changes`;
-    detail = event.detail;
+    title = proposal.yourTurn ? "Pending your approval" : "In review";
+    detail = proposal.yourTurn ? "You can change the wording before you approve." : "The wording is locked until it is approved or sent back.";
   } else if (canEdit && latest?.status === "not_sent") {
     tone = "warning";
     title = "The last send was marked as not sent";

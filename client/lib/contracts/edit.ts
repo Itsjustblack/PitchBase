@@ -6,6 +6,8 @@ export const EDITABLE_STAGES: readonly Stage[] = ["draft", "approved", "failed"]
 /** The longest a whole section may be, its slots included. */
 export const MAX_SECTION = 20_000;
 export const MAX_COMMENT = 500;
+/** A review comment also holds the passages it quotes. */
+export const MAX_REVIEW_COMMENT = 3000;
 
 export const FORM_FIELDS: Record<keyof ProposalForm, { label: string; type?: string; multiline?: boolean }> = {
   clientName: { label: "Client name" },

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Me } from "@/contracts/account";
-import { MAX_COMMENT } from "@/contracts/edit";
+import { MAX_REVIEW_COMMENT } from "@/contracts/edit";
 import { text } from "@/contracts/proposal";
 import { HttpError, read } from "@/core/errors";
 import { ReviewMessages } from "@/messages/review";
@@ -11,7 +11,7 @@ import { versionSchema } from "@/services/proposal/save-change";
 import { assertTurn, tell, withPeople, type ReviewDeps } from "@/services/review/people";
 
 // Only the server checks this body; the browser never posts against it.
-const requestChangesSchema = versionSchema.extend({ comment: text(MAX_COMMENT).pipe(z.string().min(1, "Say what needs to change")) });
+const requestChangesSchema = versionSchema.extend({ comment: text(MAX_REVIEW_COMMENT).pipe(z.string().min(1, "Say what needs to change")) });
 
 export async function requestChanges(deps: ReviewDeps, user: Me, proposalId: string, input: unknown) {
   const { db } = deps;

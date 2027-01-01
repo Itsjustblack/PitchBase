@@ -31,6 +31,8 @@ import { cn } from "@/lib/utils";
 
 const STEPS = ["Client", "Project", "Supporting material", "Overview"] as const;
 const FIELDS_OF = [CLIENT_FIELDS, PROJECT_FIELDS, [], []] as const;
+/** What the duplicate check looks at; a change to any of it asks again. */
+const sameKey = (v: { clientEmail: string; company: string; title: string }) => JSON.stringify([v.clientEmail, v.company, v.title].map((part) => part.trim()));
 const BLANK = Object.fromEntries(NOTE_FIELDS.map((f) => [f, ""])) as NoteValues;
 const ABOUT = [
   "Paste your call notes, then let Claude fill in what it finds. Check everything it puts in.",
@@ -141,13 +143,13 @@ function Steps() {
   }
 
   const create = handleSubmit(async (form) => {
-    const { clientEmail, company } = form;
-    const client = `${clientEmail}|${company}`;
+    const { clientEmail, company, title } = form;
+    const key = sameKey(form);
     try {
-      // Warn once per client; a second click creates it anyway.
-      if (warning?.for !== client) {
-        const found = await api<{ proposals: ProposalRow[] }>("/api/proposals/existing", { method: "POST", body: JSON.stringify({ clientEmail, company }) });
-        if (found.proposals.length) return setWarning({ for: client, proposals: found.proposals });
+      // Warn once per client and title; a second click creates it anyway.
+      if (warning?.for !== key) {
+        const found = await api<{ proposals: ProposalRow[] }>("/api/proposals/existing", { method: "POST", body: JSON.stringify({ clientEmail, company, title }) });
+        if (found.proposals.length) return setWarning({ for: key, proposals: found.proposals });
       }
       const body = { ...form, requestKey: formKey, materialIds: items?.map((i) => i.id) };
       const { id } = await api<{ id: string }>("/api/proposals", { method: "POST", body: JSON.stringify(body) });
@@ -174,8 +176,10 @@ function Steps() {
     return undefined;
   };
 
+  // A new title or client makes the old warning out of date.
+  const warned = warning?.for === sameKey(values) ? warning : undefined;
   const busy = reading || moving || isSubmitting || saved;
-  const label = step === 3 ? (isSubmitting || saved ? "Saving..." : warning ? "Create anyway" : "Create proposal") : moving ? "Saving..." : "Next";
+  const label = step === 3 ? (isSubmitting || saved ? "Saving..." : warned ? "Create anyway" : "Create proposal") : moving ? "Saving..." : "Next";
 
   return (
     <>
@@ -241,12 +245,13 @@ function Steps() {
 
               {step === 3 && <Overview values={values} items={items ?? []} onEdit={back} />}
 
-              {step === 3 && warning && (
+              {step === 3 && warned && (
                 <Alert>
                   <TriangleAlert className="text-warning" />
                   <AlertDescription className="grid gap-1.5">
-                    <span className="font-medium text-foreground">A proposal for this client already exists.</span>
-                    {warning.proposals.map((p) => (
+                    <span className="font-medium text-foreground">{values.title.trim() ? "This client already has a proposal with this title." : "This client already has a proposal, and this one has no title to tell them apart."}</span>
+                    <span>If this is different work, go back to Project and change the title.</span>
+                    {warned.proposals.map((p) => (
                       <span key={p.id} className="flex flex-wrap items-center gap-2">
                         {[p.company, p.clientName, p.title].filter(Boolean).join(", ")} <StageBadge stage={p.stage} />
                       </span>

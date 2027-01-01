@@ -1,5 +1,5 @@
 import type { Me } from "@/contracts/account";
-import { MAX_COMMENT } from "@/contracts/edit";
+import { MAX_REVIEW_COMMENT } from "@/contracts/edit";
 import { text } from "@/contracts/proposal";
 import { HttpError, read } from "@/core/errors";
 import { ReviewMessages } from "@/messages/review";
@@ -11,7 +11,7 @@ import { assertTurn, tell, withPeople, type ReviewDeps } from "@/services/review
 import { currentReviewer, settleDraft } from "@/services/review/utils";
 
 // Only the server checks this body; the browser never posts against it.
-const approveSchema = versionSchema.extend({ comment: text(MAX_COMMENT).default("") });
+const approveSchema = versionSchema.extend({ comment: text(MAX_REVIEW_COMMENT).default("") });
 
 export async function approveProposal(deps: ReviewDeps, user: Me, proposalId: string, input: unknown) {
   const { db } = deps;
@@ -46,7 +46,7 @@ export async function approveProposal(deps: ReviewDeps, user: Me, proposalId: st
     const approved = next ? `${user.name} approved the proposal for ${company}` : `The proposal for ${company} is approved by every reviewer`;
     await Promise.all([
       tell(deps, [ownerId], { eventKey: `approved:${id}:${user.id}:${version}:${round}`, message: approved, path }),
-      next && tell(deps, [next], { eventKey: `turn:${id}:${next}:${version}:${round}`, message: `It is your turn to review the proposal for ${company}`, path }),
+      next && tell(deps, [next], { eventKey: `turn:${id}:${next}:${version}:${round}`, message: `The proposal for ${company} is pending your approval`, path }),
     ]);
   }
 }

@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { useMe } from "@/lib/me";
 import { PageHeader } from "@/components/page-header";
+import { ReviewComment } from "@/components/review-comment";
 import { TablePagination } from "@/components/table-pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -121,7 +122,7 @@ export default function Activity() {
                           </Link>
                         </>
                       )}
-                      {entry.detail && <p className="text-muted-foreground">{entry.detail}</p>}
+                      {entry.detail && <ReviewComment text={entry.detail} className="gap-1 [&_p]:font-normal [&_p]:text-muted-foreground" />}
                       <p className="text-muted-foreground sm:hidden">
                         {entry.by} · {at}
                       </p>

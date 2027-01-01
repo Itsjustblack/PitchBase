@@ -1,7 +1,7 @@
 export const ReviewMessages = {
   STALE: "This proposal changed after you opened it. Read the latest version, then try again.",
   NOT_A_REVIEWER: "You are not a reviewer of this proposal.",
-  NOT_YOUR_TURN: "It is not your turn to review this proposal.",
+  NOT_YOUR_TURN: "Another admin is looking at this now. We will tell you when you can approve it.",
   ONLY_DRAFT_CAN_BE_SUBMITTED: "Only a Draft can be sent for review.",
   BAD_REVIEWERS: "Reviewers must be admins who have access, and not yourself.",
   APPROACH_MISSING: "The recommended approach is missing. Retry it first.",

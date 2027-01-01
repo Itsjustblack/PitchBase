@@ -99,14 +99,17 @@ describe("sending for review", () => {
     expect((await choices(amy)).status).toBe(403);
   });
 
-  it("tags the reviewers in order and tells each by bell and email", async () => {
+  it("tags the reviewers in order and tells the one who can approve now by bell and email", async () => {
     expect((await submit([ben, amy])).status).toBe(204);
     expect(await stage()).toBe("in_review");
     const body = await review();
     expect(body.reviewers.map((r: { id: string }) => r.id)).toEqual([ben.id, amy.id]);
     expect(body.currentId).toBe(ben.id);
-    expect(t.mail.sent.map((m) => m.to).sort()).toEqual([amy.email, ben.email].sort());
-    expect((await told(amy))[0]).toContain("Acme Foods");
+    expect(t.mail.sent.map((m) => m.to).sort()).toEqual([ben.email]);
+    expect((await told(ben))[0]).toContain("Acme Foods");
+    expect(await told(amy)).toEqual([]);
+    await approve(ben);
+    expect((await told(amy))[0]).toContain("pending your approval");
   });
 
   it("does it once for a double click", async () => {
@@ -287,7 +290,7 @@ describe("changing the text in review", () => {
     body = await review();
     expect(body.currentId).toBe(amy.id);
     expect(await canSend()).toBeTruthy();
-    expect((await told(amy)).at(-1)).toContain("your turn");
+    expect((await told(amy)).at(-1)).toContain("pending your approval");
     await approve(amy);
     expect(await stage()).toBe("approved");
     expect(await canSend()).toBeNull();
@@ -306,6 +309,12 @@ describe("going back to Draft", () => {
     expect(await stage()).toBe("draft");
     expect((await told(owner)).at(-1)).toContain("changes");
     expect((await review()).events[0]).toMatchObject({ action: "changes_requested", detail: "Tighten the scope" });
+  });
+
+  it("keeps a comment that quotes several long passages", async () => {
+    const comment = Array.from({ length: 5 }, (_, i) => `> ${"word ".repeat(70).trim()}\nChange ${i}`).join("\n\n");
+    expect((await requestChanges(amy, comment)).status).toBe(204);
+    expect((await review()).events[0].detail).toBe(comment);
   });
 
   it("happens when the owner withdraws, once", async () => {
@@ -406,8 +415,10 @@ describe.each([
     expect((await swap(gone, cal)).status).toBe(204);
     const ids = (await review()).reviewers.map((r: { id: string }) => r.id);
     expect(ids).toEqual(who === "amy" ? [cal.id, ben.id] : [amy.id, cal.id]);
-    expect(t.mail.sent.map((m) => m.to)).toEqual([cal.email]);
+    // Told only once it can be approved.
+    expect(t.mail.sent.map((m) => m.to)).toEqual(who === "amy" ? [cal.email] : []);
     for (const user of who === "amy" ? [cal, ben] : [amy, cal]) expect((await approve(user)).status).toBe(204);
+    expect(await told(cal)).toHaveLength(1);
     expect(await stage()).toBe("approved");
   });
 
