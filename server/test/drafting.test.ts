@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { testApp } from "./app";
+import { rewritten, template } from "./sections";
 
 type TestApp = Awaited<ReturnType<typeof testApp>>;
 type User = Awaited<ReturnType<TestApp["addUser"]>>;
@@ -62,6 +63,8 @@ const decide = async (action: "keep" | "discard", key: string) => {
   return request(t.app).post(url(`/${action}`)).set(seller.header).send({ key, version });
 };
 const view = async (user: User = seller) => (await request(t.app).get(url()).set(user.header)).body;
+const lastPrompt = () => t.claude.calls.at(-1)!.messages[0]!.content as string;
+const fresh = () => rewritten(lastPrompt(), "A fresh take.");
 const calls = () => t.db.aiCall.findMany({ orderBy: { at: "asc" } });
 const actions = async () => (await t.db.activityEntry.findMany({ orderBy: { at: "asc" } })).map((e) => e.action);
 const prompt = (i = 0) => t.claude.calls[i]!.messages[0]!.content as string;
@@ -348,7 +351,7 @@ describe("regenerating a section", () => {
   beforeEach(async () => {
     await draft();
     t.claude.calls.length = 0;
-    t.claude.reply = () => JSON.stringify({ text: "A fresh take on your 3 shops." });
+    t.claude.reply = fresh;
   });
 
   it("waits to be kept, and changes only that section", async () => {
@@ -357,11 +360,11 @@ describe("regenerating a section", () => {
     expect(prompt()).toContain("<instruction>\nMake it warmer\n</instruction>");
     const waiting = await view();
     expect(waiting.content).toEqual(before);
-    expect(waiting.suggestion).toMatchObject({ section: "scope", value: "A fresh take on your 3 shops." });
+    expect(waiting.suggestion).toMatchObject({ section: "scope", text: expect.stringMatching(/^A fresh take\. Ada Obi .*3 shops/) });
 
     expect((await decide("keep", waiting.suggestion.key)).status).toBe(204);
     expect((await decide("keep", waiting.suggestion.key)).status).toBe(204);
-    expect(await view()).toMatchObject({ suggestion: null, content: { ...before, scope: "A fresh take on your 3 shops." } });
+    expect(await view()).toMatchObject({ suggestion: null, content: { ...before, texts: { scope: expect.stringMatching(/^A fresh take\. \{\{clientName\}\}/) } } });
     expect((await t.db.proposal.findUniqueOrThrow({ where: { id } })).version).toBe(3);
     expect(await actions()).toEqual(["draft_generated", "section_regenerated", "suggestion_kept"]);
     expect((await calls()).map((c) => c.purpose)).toEqual(["draft", "regenerate"]);
@@ -389,10 +392,86 @@ describe("regenerating a section", () => {
     expect((await actions()).filter((action) => action === "suggestion_kept")).toHaveLength(1);
   });
 
-  it("reworks both halves of the introduction", async () => {
-    t.claude.reply = () => JSON.stringify({ needs: "No more copying.", goals: "halve entry time, by 50%." });
-    await regenerate("introduction");
-    expect((await view()).suggestion.value).toEqual({ needs: "No more copying.", goals: "halve entry time, by 50%." });
+  it.each(["introduction", "scope", "approach", "deliverables", "timeline", "pricing", "next_steps"] as const)("rewrites the whole %s, its fixed wording too, around the form's words", async (section) => {
+    const before = await template(t.db, id, section);
+    const locks = before.match(/\{\{[^{}]+\}\}/g) ?? [];
+    await regenerate(section);
+    const { suggestion } = await view();
+    expect(suggestion).toMatchObject({ section, text: expect.stringMatching(/^A fresh take\./) });
+    await decide("keep", suggestion.key);
+    const after = await template(t.db, id, section);
+    expect(after).toBe(["A fresh take.", ...locks].join(" "));
+  });
+
+  it("rewrites only the highlighted words, in the place they were highlighted", async () => {
+    await t.db.draft.updateMany({ data: { content: { ...wording, introduction: null, approach: "Start small. Then grow. Start small." } } });
+    const text = "Start small. Then grow. Start small.";
+    await regenerate("approach", { quote: "Start small.", at: text.lastIndexOf("Start small.") });
+    expect((await view()).suggestion.text).toMatch(/^Start small\. Then grow\. A fresh take\.\n\nThis approach has been designed/);
+  });
+
+  it("refuses a highlight that is no longer where it was", async () => {
+    expect((await regenerate("approach", { quote: "Not there", at: 0 })).status).toBe(409);
+    expect((await regenerate("approach", { quote: "We start", at: 3 })).status).toBe(409);
+    expect(t.claude.calls).toHaveLength(0);
+  });
+
+  it("spends nothing on a highlight that is only the form's words", async () => {
+    const text = "The estimated cost for this engagement is:\n\n";
+    const res = await regenerate("pricing", { quote: "$50,000", at: text.length });
+    expect([res.status, res.body.error]).toEqual([400, "Those words come from your form. Change them on the proposal's Edit page."]);
+    expect(t.claude.calls).toHaveLength(0);
+  });
+
+  it("tells Claude where each form value sits and puts the value back itself", async () => {
+    t.claude.reply = () => JSON.stringify({ text: "All of this costs {{1}}." });
+    await regenerate("pricing");
+    expect(prompt()).toContain("is:\n\n{{1}}\n\nIf your needs");
+    expect(prompt()).toContain("<markers>\n{{1}} = $50,000\n</markers>");
+    await decide("keep", (await view()).suggestion.key);
+    await t.db.proposal.update({ where: { id }, data: { price: "$70,000" } });
+    const doc = (await request(t.app).get(`/api/proposals/${id}/client-view`).set(seller.header)).body;
+    expect(doc.blocks[5].body).toBe("All of this costs $70,000.");
+  });
+
+  it.each([
+    ["leaves one out", "No price here."],
+    ["repeats one", "{{1}} and {{1}}."],
+    ["makes one up", "{{1}} and {{2}}."],
+  ])("asks again when Claude %s, then keeps the old text", async (_, text) => {
+    t.claude.reply = () => JSON.stringify({ text });
+    const before = (await view()).content;
+    await regenerate("pricing");
+    expect(t.claude.calls).toHaveLength(2);
+    expect(prompt(1)).toContain("did not use each marker exactly once. Use {{1}}.");
+    expect(await view()).toMatchObject({ status: "failed", suggestion: null, content: before, error: expect.stringContaining("left out words from your form") });
+  });
+
+  it("writes an approach that is missing, and locks the form's words in it", async () => {
+    await t.db.draft.updateMany({ data: { content: { ...wording, introduction: null, approach: null } } });
+    t.claude.reply = () => JSON.stringify({ text: "We begin with Acme Foods." });
+    await regenerate("approach");
+    expect(prompt()).toContain("has no text yet");
+    await decide("keep", (await view()).suggestion.key);
+    expect(await template(t.db, id, "approach")).toMatch(/^We begin with \{\{company\}\}\.\n\nThis approach has been designed/);
+  });
+
+  it("may reword a section still showing the form, but keeps its numbers", async () => {
+    await t.db.draft.updateMany({ data: { content: { ...wording, scope: null } } });
+    t.claude.reply = () => rewritten(lastPrompt(), "We link your shops.");
+    await regenerate("scope");
+    expect((await view()).error).toContain("3");
+    t.claude.reply = () => rewritten(lastPrompt(), "We link your 3 shops.");
+    await regenerate("scope");
+    expect((await view()).suggestion.text).toContain("We link your 3 shops.");
+  });
+
+  it("keeps a suggestion that was waiting before sections were rewritten whole", async () => {
+    const key = randomUUID();
+    await t.db.draft.updateMany({ data: { runKey: key, suggestion: { key, section: "scope", value: "Old style words.", instruction: "" } } });
+    expect((await view()).suggestion.text).toMatch(/Ada Obi\.\n\nOld style words\.$/);
+    expect((await decide("keep", key)).status).toBe(204);
+    expect(await template(t.db, id, "scope")).toMatch(/\{\{clientName\}\}\.\n\nOld style words\.$/);
   });
 
   it("must be kept or discarded before the next one", async () => {
@@ -402,7 +481,7 @@ describe("regenerating a section", () => {
   });
 
   it("keeps the old text when both replies fail the number check", async () => {
-    t.claude.reply = () => JSON.stringify({ text: "Done in 9 days for 3 shops." });
+    t.claude.reply = () => rewritten(lastPrompt(), "Done in 9 days.");
     const before = (await view()).content;
     await regenerate("scope");
     expect(t.claude.calls).toHaveLength(2);
@@ -413,7 +492,7 @@ describe("regenerating a section", () => {
 
   it("refuses a long instruction and an unknown section", async () => {
     expect((await regenerate("scope", { instruction: "a".repeat(501) })).status).toBe(400);
-    expect((await regenerate("pricing")).status).toBe(400);
+    expect((await regenerate("heading")).status).toBe(400);
     expect(t.claude.calls).toHaveLength(0);
   });
 

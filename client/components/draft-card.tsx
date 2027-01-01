@@ -1,10 +1,11 @@
 "use client";
 
-import { MAX_INSTRUCTION, MAX_QUOTE, proposalDocument, SECTION_LABELS, SECTIONS, type Block, type Draft, type DraftContent, type Section } from "@/lib/contracts/draft";
-import { EDITABLE_STAGES, MAX_TEXT, type Sections } from "@/lib/contracts/edit";
+import { BLOCK_LABELS, hasApproach, MAX_INSTRUCTION, MAX_QUOTE, piecesText, proposalDocument, type Block, type BlockKey, type Draft, type Facts, type Piece } from "@/lib/contracts/draft";
+import { EDITABLE_STAGES } from "@/lib/contracts/edit";
 import { materialProblem, type MaterialItem } from "@/lib/contracts/material";
-import { formatUsd, longDate, type Proposal } from "@/lib/contracts/proposal";
+import { type Proposal } from "@/lib/contracts/proposal";
 import { type Review } from "@/lib/contracts/review";
+import { cutPieces, hasOwnWords, sectionPieces, toTemplate } from "@/lib/contracts/section";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info, Pencil, Sparkles, WandSparkles } from "lucide-react";
 import { Fragment, useCallback, useRef, useState, useEffect } from "react";
@@ -12,102 +13,23 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FactText } from "@/components/fact-text";
 import { FormError } from "@/components/form-error";
 import { Loading } from "@/components/loading";
+import { SectionEditor } from "@/components/section-editor";
 import { SelectionToolbar, type PageRect } from "@/components/selection-toolbar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { diffText } from "@/lib/diff";
-import { type Fact } from "@/lib/facts";
 import { useMe } from "@/lib/me";
 import { useUnsaved } from "@/lib/unsaved";
 
-type Run = { section: Section | null; instruction?: string; quote?: string };
-type Key = Block["key"];
-type Values = Record<string, string>;
-type Picked = { key: Section; quote: string; rect: PageRect; range: Range };
+type Run = { section: BlockKey | null; instruction?: string; quote?: string; at?: number };
+type Picked = { key: BlockKey; quote: string; at: number; rect: PageRect; range: Range };
 
-const isSection = (key: Key): key is Section => (SECTIONS as readonly string[]).includes(key);
-const show = (value: DraftContent[Section]) => (value === null ? "" : typeof value === "string" ? value : `${value.needs}\n\nThis solution will help ${value.goals}`);
+/** What is being rewritten: a passage, or the whole section when there is no length. */
+type Busy = { at: number; length: number };
 
 const PIECE = { same: "text-muted-foreground", gone: "text-destructive line-through", new: "bg-rewrite text-rewrite-foreground" };
-
-/** The values that come straight from the form. Claude never chose these words. The last four only count when Claude has not reworded that part — otherwise the text on screen is Claude's, not the form's. */
-const factsOf = (p: Proposal, preparedBy: string, content: DraftContent): Fact[] => [
-  { value: p.company, label: "Company" },
-  { value: p.clientName, label: "Client name" },
-  { value: preparedBy, label: "Salesperson" },
-  { value: p.timeline, label: "Timeline" },
-  { value: formatUsd(p.price), label: "Price" },
-  { value: longDate(p.callDate), label: "Date of call" },
-  ...(content.introduction?.needs == null ? [{ value: p.needs, label: "Needs" }] : []),
-  ...(content.introduction?.goals == null ? [{ value: p.goals, label: "Goals" }] : []),
-  ...(content.scope == null ? [{ value: p.scope, label: "Project scope" }] : []),
-  ...(content.deliverables == null ? [{ value: p.services, label: "Services" }] : []),
-];
-
-/** The fields Claude rewords, whose numbers, names and phrases are marked inside its wording. */
-const sourcesOf = (p: Proposal): Fact[] => [
-  { value: p.needs, label: "Needs" },
-  { value: p.goals, label: "Goals" },
-  { value: p.scope, label: "Project scope" },
-  { value: p.services, label: "Services" },
-];
-/** A phrase found in two fields takes the label of the field this text was written from. */
-const OWN_FIELD: Partial<Record<Key, string>> = { introduction: "Needs", scope: "Project scope", deliverables: "Services" };
-const prefer = (sources: Fact[], label?: string) => [...sources].sort((a, b) => Number(b.label === label) - Number(a.label === label));
-
-/** What may be reworded in each section. The timeline and the price themselves come from the form. */
-const PARTS: Record<Key, { field: string; label: string; rows: number }[]> = {
-  introduction: [
-    { field: "needs", label: "Needs", rows: 5 },
-    { field: "goals", label: 'Goals (follows "this solution will help")', rows: 3 },
-  ],
-  scope: [{ field: "scope", label: "Project scope", rows: 7 }],
-  approach: [{ field: "approach", label: "Recommended approach", rows: 7 }],
-  deliverables: [{ field: "deliverables", label: "Deliverables", rows: 7 }],
-  timeline: [
-    { field: "lead", label: "Wording before the timeline", rows: 2 },
-    { field: "after", label: "Wording after the timeline", rows: 2 },
-  ],
-  pricing: [
-    { field: "lead", label: "Wording before the price", rows: 2 },
-    { field: "after", label: "Wording after the price", rows: 2 },
-  ],
-  next_steps: [{ field: "nextSteps", label: "Next steps", rows: 5 }],
-};
-
-/** The wording on screen now, which is what an edit starts from. */
-function startValues(block: Block, content: DraftContent, proposal: Proposal): Values {
-  switch (block.key) {
-    case "introduction":
-      return { needs: content.introduction?.needs ?? proposal.needs, goals: content.introduction?.goals ?? proposal.goals };
-    case "timeline":
-    case "pricing":
-      return { lead: block.lead, after: block.after };
-    case "next_steps":
-      return { nextSteps: block.body };
-    default:
-      return { [block.key]: block.body };
-  }
-}
-
-/** Only this section is sent, so every other one keeps following the form. */
-function toSections(key: Key, v: Values): Sections {
-  switch (key) {
-    case "introduction":
-      return { introduction: { needs: v.needs!, goals: v.goals! } };
-    case "timeline":
-      return { timeline: { lead: v.lead!, after: v.after! } };
-    case "pricing":
-      return { pricing: { lead: v.lead!, after: v.after! } };
-    case "next_steps":
-      return { nextSteps: v.nextSteps! };
-    default:
-      return { [key]: v[key]! } as Sections;
-  }
-}
 
 /** The drafted proposal, section by section, with editing, regenerating and Retry. */
 export function DraftCard({ proposal }: { proposal: Proposal }) {
@@ -138,7 +60,7 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
   useEffect(() => {
     // A press on the popup or a button must not re-read the words still selected behind it.
     let ignore = false;
-    // Only text marked data-rewrite may be rewritten: the rest is wording the draft does not contain.
+    // Only text marked data-rewrite may be rewritten: never a heading.
     const readSelection = () => {
       const selection = window.getSelection();
       const selected = selection?.rangeCount ? selection.getRangeAt(0) : null;
@@ -147,13 +69,24 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
         const range = selected.cloneRange();
         if (!element.contains(range.startContainer)) range.setStart(element, 0);
         if (!element.contains(range.endContainer)) range.setEnd(element, element.childNodes.length);
-        const quote = range.toString().trim();
+        // A form word is taken whole or not at all.
+        const lockedAt = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest("[data-locked]");
+        const first = lockedAt(range.startContainer);
+        const last = lockedAt(range.endContainer);
+        if (first && range.startOffset < (range.startContainer.textContent?.length ?? 0)) range.setStartBefore(first);
+        if (last && range.endOffset > 0) range.setEndAfter(last);
+        const raw = range.toString();
+        const quote = raw.trim();
         if (quote.length <= 3) continue;
         if (quote.length > MAX_QUOTE) break;
         // Held in page coordinates, so the popup keeps following the words when the page scrolls.
         const box = range.getBoundingClientRect();
         const rect = { top: box.top + window.scrollY, left: box.left + window.scrollX, width: box.width, height: box.height };
-        return setPicked({ key: element.dataset.rewrite as Section, quote, rect, range });
+        const lead = document.createRange();
+        lead.setStart(element, 0);
+        lead.setEnd(range.startContainer, range.startOffset);
+        const at = lead.toString().length + raw.length - raw.trimStart().length;
+        return setPicked({ key: element.dataset.rewrite as BlockKey, quote, at, rect, range });
       }
       setPicked(null);
     };
@@ -187,7 +120,7 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
 
   // Each click has its own key, so the server never runs one click twice.
   const run = useMutation({
-    mutationFn: ({ section, instruction, quote }: Run) => post(section ? "/regenerate" : "", { requestKey: crypto.randomUUID(), ...(section && { section, instruction, quote }) }),
+    mutationFn: ({ section, instruction, quote, at }: Run) => post(section ? "/regenerate" : "", { requestKey: crypto.randomUUID(), ...(section && { section, instruction, quote, at }) }),
     onSettled: refresh,
   });
   const draft = useQuery({
@@ -215,8 +148,10 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
   const running = run.isPending ? run.variables.section : d.section;
   const retry = () => start({ section: d.section });
   const doc = d.content && proposalDocument({ ...proposal, ownerName: d.preparedBy }, d.content);
-  const facts = d.content ? factsOf(proposal, d.preparedBy, d.content) : [];
-  const sources = sourcesOf(proposal);
+  const facts: Facts = { ...proposal, ownerName: d.preparedBy };
+  // After a reload the highlighted words are not known, so the whole section shows as being rewritten.
+  const sent = run.variables?.section === running ? run.variables : undefined;
+  const busy: Busy | null = working && running ? { at: sent?.at ?? 0, length: sent?.quote?.length ?? 0 } : null;
   // The older of the two reads: if either is out of date, the server refuses the save.
   const version = Math.min(d.version, proposal.version);
 
@@ -226,7 +161,7 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
         <FormError message={(run.error ?? decide.error ?? material.error)?.message} />
         {canEdit && problem && <p className="text-sm text-warning">Drafting is blocked. {problem}</p>}
 
-        {working && <p className="text-sm">{running ? `Rewriting the ${SECTION_LABELS[running].toLowerCase()}` : "Drafting"}... this can take up to a minute.</p>}
+        {working && <p role="status" className="text-sm">{running ? `Rewriting the ${BLOCK_LABELS[running].toLowerCase()}` : "Drafting"}... this can take up to a minute.</p>}
         {working && !doc && <Loading shape="document" label="Drafting" />}
         {d.stale && (
           <div className="grid justify-items-start gap-2">
@@ -261,20 +196,10 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
 
         {doc && (
           <article ref={article} className="proposal-doc grid gap-2 font-mono leading-relaxed">
-            <div className="flex items-start gap-2.5 border border-border bg-muted/60 px-4 py-3">
-              <Info className="mt-0.5 size-4 shrink-0" />
-              <p className="text-sm">
-                <span className="font-medium">Underlined words came from your form.</span> <span className="text-muted-foreground">The client sees them plain.</span>
-              </p>
-            </div>
             {canEdit && (
-              <div className="flex items-start gap-2.5 border border-border bg-muted/60 px-4 py-3">
-                <Info className="mt-0.5 size-4 shrink-0" />
-                <p className="text-sm">
-                  <span className="font-medium">Highlight words Claude wrote to have it rewrite just those.</span>{" "}
-                  <span className="text-muted-foreground">Headings and the wording around them are ours, not Claude&apos;s: use the pencil to edit those by hand.</span>
-                </p>
-              </div>
+              <p className="flex items-center gap-2.5 border border-border bg-muted/60 px-4 py-3 text-sm">
+                <Info className="size-4 shrink-0" /> Highlight any words to have Claude rewrite them.
+              </p>
             )}
             <header className="grid gap-1 border-b pb-3">
               <h3 className="text-lg font-semibold">{doc.title}</h3>
@@ -289,7 +214,7 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
                 draft={d}
                 block={block}
                 facts={facts}
-                sources={sources}
+                busy={running === block.key ? busy : null}
                 canEdit={!!canEdit}
                 blocked={blocked}
                 version={version}
@@ -320,8 +245,8 @@ type BlockProps = {
   proposal: Proposal;
   draft: Draft;
   block: Block;
-  facts: Fact[];
-  sources: Fact[];
+  facts: Facts;
+  busy: Busy | null;
   canEdit: boolean;
   blocked: boolean;
   version: number;
@@ -333,35 +258,30 @@ type BlockProps = {
 };
 
 /** One section: read it, reword it, or send part of it back to Claude. */
-function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked, version, onRegenerate, onDecide, deciding, picked, onClosePicked }: BlockProps) {
+function SectionBlock({ proposal, draft, block, facts, busy, canEdit, blocked, version, onRegenerate, onDecide, deciding, picked, onClosePicked }: BlockProps) {
   const { key } = block;
-  const section = isSection(key) ? key : null;
-  const waiting = draft.suggestion && draft.suggestion.section === section ? draft.suggestion : null;
-  const noApproach = key === "approach" && !block.body;
+  const pieces = sectionPieces(facts, draft.content!, key);
+  const text = piecesText(pieces);
+  const waiting = draft.suggestion?.section === key ? draft.suggestion : null;
+  const noApproach = key === "approach" && !hasApproach(draft.content!);
   const [editing, setEditing] = useState(false);
-  const [asking, setAsking] = useState<{ quote: string; instruction: string } | null>(null);
-  // The section's text just before the current rewrite was sent, kept so Keep/Discard can show old vs new.
-  const [baseline, setBaseline] = useState<string | null>(null);
-  // Claude's own wording for this section. Null means the text on screen is the form's, which is not in the draft to splice into.
-  const claudeWrote = section ? draft.content?.[section] != null : false;
+  const [asking, setAsking] = useState<string | null>(null);
 
-  // Claude's part of the closing paragraph is the goals; the rest is our own wording.
-  const goals = key === "introduction" ? draft.content?.introduction?.goals.trimEnd() : undefined;
-
-  const goalsAt = goals ? block.after.lastIndexOf(goals) : -1;
   // Set only while this section's words may be rewritten: it marks the text a selection is read from.
-  const rewrite = section && claudeWrote && canEdit && !blocked && !waiting && !asking && !editing ? section : undefined;
+  const rewrite = canEdit && !blocked && !waiting && asking === null && !editing && !noApproach ? key : undefined;
   const stale = !!picked && !rewrite;
   useEffect(() => {
     if (stale) onClosePicked();
   }, [stale, onClosePicked]);
 
   const askClaude = (instruction: string) => {
-    if (!picked || !section) return;
-    setBaseline(show(draft.content![section]));
-    onRegenerate({ section, instruction, quote: picked.quote });
+    if (!picked) return;
+    onRegenerate({ section: key, instruction, quote: picked.quote, at: picked.at });
+    // The page redraws these words, which would leave a scrap of the old highlight behind.
+    window.getSelection()?.removeAllRanges();
     onClosePicked();
   };
+  const { before, middle, after } = busy ? cutPieces(pieces, busy.at, busy.length ? busy.at + busy.length : text.length) : { before: pieces, middle: [], after: [] };
 
   return (
     <section className="group/section grid gap-2 border-b py-3 last:border-b-0">
@@ -374,8 +294,8 @@ function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked
             <Button variant="ghost" size="sm" aria-label={`Edit ${block.heading}`} disabled={blocked} onClick={() => setEditing(true)}>
               <Pencil /> Edit
             </Button>
-            {section && (
-              <Button variant="ghost" size="sm" disabled={blocked} onClick={() => setAsking({ quote: "", instruction: "" })}>
+            {(noApproach || hasOwnWords(pieces)) && (
+              <Button variant="ghost" size="sm" disabled={blocked} onClick={() => setAsking("")}>
                 <WandSparkles /> {noApproach ? "Retry" : "Regenerate"}
               </Button>
             )}
@@ -384,41 +304,24 @@ function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked
       </div>
 
       {editing ? (
-        <SectionForm proposal={proposal} draft={draft} block={block} version={version} onClose={() => setEditing(false)} />
+        <SectionForm proposal={proposal} block={block} pieces={pieces} version={version} onClose={() => setEditing(false)} />
+      ) : noApproach ? (
+        busy ? <Loading label="Writing" /> : <p className="text-sm text-destructive">No recommended approach yet: Claude&apos;s text had numbers that are not in your details.</p>
       ) : (
-        <div className="grid gap-2 break-words whitespace-pre-wrap">
-          {block.lead && (
-            <p>
-              <FactText text={block.lead} facts={facts} />
-            </p>
+        <p data-words data-rewrite={rewrite} aria-busy={!!busy} className="break-words whitespace-pre-wrap">
+          <FactText pieces={before} />
+          {busy && (
+            <span className="rewriting">
+              <FactText pieces={middle} />
+            </span>
           )}
-          {block.body && (
-            <p data-rewrite={rewrite}>
-              <FactText text={block.body} facts={facts} sources={prefer(sources, OWN_FIELD[key])} worded={claudeWrote ? block.body : ""} />
-            </p>
-          )}
-          {noApproach && <p className="text-sm text-destructive">No recommended approach yet: Claude&apos;s text had numbers that are not in your details.</p>}
-          {block.after && !noApproach && (
-            <p>
-              {goals && goalsAt !== -1 ? (
-                <>
-                  <FactText text={block.after.slice(0, goalsAt)} facts={facts} />
-                  <span data-rewrite={rewrite}>
-                    <FactText text={goals} facts={facts} sources={prefer(sources, "Goals")} worded={goals} />
-                  </span>
-                  <FactText text={block.after.slice(goalsAt + goals.length)} facts={facts} />
-                </>
-              ) : (
-                <FactText text={block.after} facts={facts} sources={prefer(sources, "Goals")} worded={goals} />
-              )}
-            </p>
-          )}
-        </div>
+          <FactText pieces={after} />
+        </p>
       )}
 
       {/* Highlighting inside a section opens a toolbar anchored to the selection, instead of a button below it. */}
       {rewrite && picked && (
-        <SelectionToolbar quote={picked.quote} rect={picked.rect} disabled={blocked} onFire={askClaude} onClose={onClosePicked} />
+        <SelectionToolbar quote={picked.quote} rect={picked.rect} disabled={blocked} locked={!hasOwnWords(cutPieces(pieces, picked.at, picked.at + picked.quote.length).middle)} onFire={askClaude} onClose={onClosePicked} />
       )}
 
       {key === "approach" && draft.checkApproach && !noApproach && (
@@ -436,9 +339,8 @@ function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked
         (() => {
           const discard = () => {
             onDecide({ action: "discard", key: waiting.key });
-            setBaseline(null);
           };
-          if (draft.content && show(waiting.value).trim() === show(draft.content[waiting.section]).trim())
+          if (waiting.text.trim() === text.trim())
             return (
               <div className="grid justify-items-start gap-2 border border-dashed p-3">
                 <p className="text-sm font-medium">Claude made no changes.</p>
@@ -450,27 +352,22 @@ function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked
                 )}
               </div>
             );
-          const changed = baseline !== null ? diffText(baseline, show(waiting.value)) : null;
           return (
             <div className="grid gap-2 border border-dashed p-3">
               <p className="text-sm font-medium">New text. The old text stays until you keep this.</p>
-              {changed ? (
-                /* The change in its sentence: struck words go, marked words arrive, the grey words either side stay. */
-                <p className="break-words whitespace-pre-wrap">
-                  {changed.map((line, i) => (
-                    <Fragment key={i}>
-                      {i > 0 && "\n"}
-                      {line.map((piece, j) => (
-                        <span key={j} className={PIECE[piece.kind]}>
-                          {piece.text}
-                        </span>
-                      ))}
-                    </Fragment>
-                  ))}
-                </p>
-              ) : (
-                <p className="break-words whitespace-pre-wrap">{show(waiting.value)}</p>
-              )}
+              {/* The change in its sentence: struck words go, marked words arrive, the grey words either side stay. */}
+              <p className="break-words whitespace-pre-wrap">
+                {diffText(noApproach ? "" : text, waiting.text).map((line, i) => (
+                  <Fragment key={i}>
+                    {i > 0 && "\n"}
+                    {line.map((piece, j) => (
+                      <span key={j} className={PIECE[piece.kind]}>
+                        {piece.text}
+                      </span>
+                    ))}
+                  </Fragment>
+                ))}
+              </p>
               {canEdit && (
                 <div className="flex gap-2">
                   <Button
@@ -478,7 +375,6 @@ function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked
                     disabled={deciding}
                     onClick={() => {
                       onDecide({ action: "keep", key: waiting.key, version });
-                      setBaseline(null);
                     }}
                   >
                     Keep
@@ -497,30 +393,19 @@ function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked
           );
         })()}
 
-      {canEdit && section && !waiting && asking && (
+      {canEdit && !waiting && asking !== null && (
         <div className="grid gap-2 border border-dashed p-3">
-          {asking.quote && (
-            <div className="grid gap-1">
-              <p className="label-mono text-muted-foreground">Rewriting only this</p>
-              <blockquote className="border-l-2 pl-3 text-sm break-words whitespace-pre-wrap">{asking.quote}</blockquote>
-            </div>
-          )}
           <label className="grid gap-1.5 text-sm">
             What should change? Leave it blank for a plain rewrite.
-            <Input autoFocus maxLength={MAX_INSTRUCTION} value={asking.instruction} onChange={(e) => setAsking({ ...asking, instruction: e.target.value })} />
+            <Input autoFocus maxLength={MAX_INSTRUCTION} value={asking} onChange={(e) => setAsking(e.target.value)} />
           </label>
-          <p className="text-xs text-muted-foreground">
-            {asking.quote
-              ? "Every other word in this section stays exactly as it is. You keep or discard the result."
-              : `Claude rewrites the whole ${SECTION_LABELS[section].toLowerCase()}. You keep or discard the result.`}
-          </p>
+          <p className="text-xs text-muted-foreground">Claude rewrites the whole {BLOCK_LABELS[key].toLowerCase()}, around the words from your form. You keep or discard the result.</p>
           <div className="flex gap-2">
             <Button
               size="sm"
               disabled={blocked}
               onClick={() => {
-                setBaseline(show(draft.content![section]));
-                onRegenerate({ section, instruction: asking.instruction, quote: asking.quote });
+                onRegenerate({ section: key, instruction: asking });
                 setAsking(null);
               }}
             >
@@ -537,16 +422,17 @@ function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked
 }
 
 /** Rewords one section by hand. It starts from what was on screen, whatever is refetched. */
-function SectionForm({ proposal, draft, block, version, onClose }: { proposal: Proposal; draft: Draft; block: Block; version: number; onClose: () => void }) {
+function SectionForm({ proposal, block, pieces, version, onClose }: { proposal: Proposal; block: Block; pieces: Piece[]; version: number; onClose: () => void }) {
   const queries = useQueryClient();
-  const [start] = useState(() => startValues(block, draft.content!, proposal));
-  const [values, setValues] = useState(start);
+  const [start] = useState(pieces);
+  const [now, setNow] = useState(pieces);
   const [leaving, setLeaving] = useState(false);
-  const dirty = PARTS[block.key].some(({ field }) => values[field] !== start[field]);
+  const text = toTemplate(now);
+  const dirty = text !== toTemplate(start);
   useUnsaved(dirty);
 
   const save = useMutation({
-    mutationFn: () => api(`/api/proposals/${proposal.id}/draft/text`, { method: "PUT", body: JSON.stringify({ version, sections: toSections(block.key, values) }) }),
+    mutationFn: () => api(`/api/proposals/${proposal.id}/draft/text`, { method: "PUT", body: JSON.stringify({ version, section: block.key, text }) }),
     // Every read is refreshed first: the old wording never shows again, and the review panel knows the new version.
     onSuccess: async () => {
       await queries.invalidateQueries({ queryKey: ["proposals"] });
@@ -564,12 +450,7 @@ function SectionForm({ proposal, draft, block, version, onClose }: { proposal: P
       }}
     >
       {save.isPending && <p className="text-sm text-muted-foreground">Saving your wording... this can take several seconds.</p>}
-      {PARTS[block.key].map(({ field, label, rows }) => (
-        <label key={field} className="grid gap-1.5 text-sm">
-          {label}
-          <Textarea rows={rows} maxLength={MAX_TEXT} value={values[field]} disabled={save.isPending} onChange={(e) => setValues({ ...values, [field]: e.target.value })} />
-        </label>
-      ))}
+      <SectionEditor label={block.heading} pieces={now} disabled={save.isPending} onChange={setNow} />
       <FormError message={save.error?.message} />
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={save.isPending || !dirty}>

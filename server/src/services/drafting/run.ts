@@ -1,4 +1,4 @@
-import { introText, RETRY_AFTER_MS, SECTION_LABELS, SECTIONS, type Section } from "@/contracts/draft";
+import { BLOCK_LABELS, introText, RETRY_AFTER_MS, SECTION_LABELS, SECTIONS, type BlockKey } from "@/contracts/draft";
 import { type ProposalForm } from "@/contracts/proposal";
 import { notArchived } from "@/services/proposal/access";
 import { logActivity } from "@/repository/activity";
@@ -27,7 +27,7 @@ export async function inputFor(db: Db, proposal: Proposal): Promise<DraftInput> 
 }
 
 /** Takes the proposal's one run with a single conditional update or the primary key. False if another click has it. */
-async function claim(db: Prisma.TransactionClient, proposalId: string, runKey: string, section: Section | null) {
+async function claim(db: Prisma.TransactionClient, proposalId: string, runKey: string, section: BlockKey | null) {
   const run = { status: "drafting" as const, runKey, startedAt: new Date(), section, error: "" };
   const { count } = await db.draft.updateMany({
     where: {
@@ -47,7 +47,7 @@ async function claim(db: Prisma.TransactionClient, proposalId: string, runKey: s
 }
 
 /** Claims the run; a rewrite after approval makes the proposal a Draft in the same transaction. */
-export function claimRun(db: Db, { id, stage }: Proposal, runKey: string, section: Section | null, actorId: string) {
+export function claimRun(db: Db, { id, stage }: Proposal, runKey: string, section: BlockKey | null, actorId: string) {
   return db.$transaction(async (tx) => {
     await holdProposal(tx, id);
     // False first, so an old click arriving again moves nothing.
@@ -57,7 +57,7 @@ export function claimRun(db: Db, { id, stage }: Proposal, runKey: string, sectio
     // Refused if it was sent, archived or moved on since it was read; this also undoes the claim.
     const { count } = await tx.proposal.updateMany({ where: { id, stage, ...notArchived }, data });
     if (!count) throw new HttpError(409, ProposalMessages.STALE_RELOAD);
-    if (reopens) await logActivity(tx, { actorId, action: "returned_to_draft", proposalId: id, detail: `Regenerating ${SECTION_LABELS[section!]}` });
+    if (reopens) await logActivity(tx, { actorId, action: "returned_to_draft", proposalId: id, detail: `Regenerating ${BLOCK_LABELS[section!]}` });
     return true;
   });
 }

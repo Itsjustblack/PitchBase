@@ -3,6 +3,8 @@ import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Prisma } from "@/generated/prisma/client";
 import { testApp } from "./app";
+import type { BlockKey } from "@/contracts/draft";
+import { handText, rewritten, template } from "./sections";
 
 type TestApp = Awaited<ReturnType<typeof testApp>>;
 type User = Awaited<ReturnType<TestApp["addUser"]>>;
@@ -62,107 +64,123 @@ const view = async () => (await get(`/proposals/${id}/draft`)).body;
 const open = async () => (await get(`/proposals/${id}`)).body;
 const versions = async () => (await get(`/proposals/${id}/versions`)).body.versions;
 const actions = async () => (await t.db.activityEntry.findMany({ orderBy: { at: "asc" } })).map((e) => e.action);
-const edit = async (sections: object, over: object = {}, user: User = seller) =>
-  put(`/proposals/${id}/draft/text`, { version: (await open()).version, sections, ...over }, user);
+const save = (body: object, user: User = seller) => put(`/proposals/${id}/draft/text`, body, user);
+const edit = async (section: BlockKey, words: string, over: object = {}, user: User = seller) =>
+  save({ version: (await open()).version, ...(await handText(t.db, id, section, words)), ...over }, user);
+const change = async (section: BlockKey, from: string, to: string) => save({ version: (await open()).version, section, text: (await template(t.db, id, section)).replace(from, to) });
 const setStage = (stage: "approved" | "failed" | "in_review" | "sending" | "delivered") => t.db.proposal.update({ where: { id }, data: { stage } });
 
 describe("editing the text by hand", () => {
   beforeEach(draft);
 
   it("saves the change as one version with its comment", async () => {
-    const res = await edit({ scope: "We connect all 3 shops.", nextSteps: "Reply to this email." }, { comment: "Shorter" });
+    const res = await edit("scope", "We connect all your shops.", { comment: "Shorter" });
     expect(res.status).toBe(204);
-    expect((await view()).content).toMatchObject({ scope: "We connect all 3 shops.", nextSteps: "Reply to this email.", approach: wording.approach });
-    expect((await versions())[0]).toMatchObject({
+    expect((await view()).content).toMatchObject({ texts: { scope: expect.stringMatching(/^We connect all your shops\. \{\{clientName\}\}/) }, approach: wording.approach });
+    const [latest, ...rest] = await versions();
+    expect(latest).toMatchObject({
       number: 3,
       by: "Test salesperson",
       comment: "Shorter",
-      changes: [
-        { section: "Project scope", by: "hand", before: wording.scope, after: "We connect all 3 shops." },
-        { section: "Next steps", by: "hand", after: "Reply to this email." },
-      ],
+      changes: [{ section: "Project scope", by: "hand", before: expect.stringContaining(wording.scope), after: expect.stringMatching(/^We connect all your shops\. Ada Obi/) }],
     });
-    expect(await versions()).toHaveLength(2);
+    expect(rest).toHaveLength(1);
     expect(await actions()).toEqual(["draft_generated", "text_edited"]);
   });
 
-  it("can change the wording around the timeline and price, never the values", async () => {
-    await edit({ timeline: { lead: "We will be done within:", after: "" }, pricing: { lead: "Cost:", after: "Ask us anything." } });
-    expect((await view()).content).toMatchObject({ timeline: { lead: "We will be done within:", after: "" }, pricing: { lead: "Cost:", after: "Ask us anything." } });
-    expect((await open()).price).toBe("$50,000");
+  it("can change every word of the price section but the price, which still follows the form", async () => {
+    expect((await save({ version: (await open()).version, section: "pricing", text: "Only {{price}}, all in." })).status).toBe(204);
+    await put(`/proposals/${id}`, { ...form, price: "$70,000", version: (await open()).version });
+    expect((await get(`/proposals/${id}/client-view`)).body.blocks[5]).toMatchObject({ lead: "", body: "Only $70,000, all in.", after: "" });
+  });
+
+  it.each([
+    ["left out", "Ask us for the price."],
+    ["typed as plain words", "Only $50,000, all in."],
+    ["used twice", "{{price}} or {{price}}."],
+    ["swapped for another", "Ready in {{timeline}}."],
+    ["joined by a made-up one", "{{price}} {{Needs|free}}"],
+  ])("refuses text with the form's price %s", async (_, text) => {
+    const res = await save({ version: (await open()).version, section: "pricing", text });
+    expect([res.status, res.body.error]).toEqual([400, "Words that come from your form can only change on the proposal's Edit page."]);
+    expect((await view()).content.texts).toBeUndefined();
+  });
+
+  it("refuses an empty section", async () => {
+    expect((await save({ version: (await open()).version, section: "approach", text: "  " })).status).toBe(400);
   });
 
   it("adds no version when nothing changed", async () => {
     const before = await open();
-    expect((await edit({ scope: wording.scope })).status).toBe(204);
-    expect((await edit({})).status).toBe(204);
+    for (const section of ["introduction", "scope", "pricing", "next_steps"] as const) {
+      expect((await save({ version: before.version, section, text: await template(t.db, id, section) })).status).toBe(204);
+    }
     expect(await versions()).toHaveLength(1);
     expect((await open()).version).toBe(before.version);
   });
 
+  it("starts from wording saved before sections were edited whole", async () => {
+    await t.db.draft.update({ where: { proposalId: id }, data: { content: { ...(await view()).content, pricing: { lead: "Cost:", after: "Ask us anything." }, nextSteps: "Call us." } } });
+    expect(await template(t.db, id, "pricing")).toBe("Cost:\n\n{{price}}\n\nAsk us anything.");
+    expect((await change("next_steps", "Call us.", "Email us.")).status).toBe(204);
+    expect((await get(`/proposals/${id}/client-view`)).body.blocks[6].body).toMatch(/^Email us\.\n\nLooking forward[\s\S]*Test salesperson/);
+  });
+
   it("refuses an old version number and keeps the newer text", async () => {
     const { version } = await open();
-    await edit({ scope: "From the first tab." });
-    const res = await put(`/proposals/${id}/draft/text`, { version, sections: { scope: "From the old tab." } });
+    await edit("scope", "From the first tab.");
+    const res = await edit("scope", "From the old tab.", { version });
     expect(res.status).toBe(409);
     expect(res.body.error).toContain("Copy what you typed");
-    expect((await view()).content.scope).toBe("From the first tab.");
+    expect((await view()).content.texts.scope).toMatch(/^From the first tab\./);
     expect(await versions()).toHaveLength(2);
   });
 
   it("lets only one of two saves sent together through", async () => {
     const { version } = await open();
-    const save = (scope: string) => put(`/proposals/${id}/draft/text`, { version, sections: { scope } });
-    const statuses = (await Promise.all([save("One."), save("Two.")])).map((r) => r.status);
+    const bodies = await Promise.all(["One.", "Two."].map((words) => handText(t.db, id, "scope", words)));
+    const statuses = (await Promise.all(bodies.map((body) => save({ version, ...body })))).map((r) => r.status);
     expect(statuses.sort()).toEqual([204, 409]);
     expect(await versions()).toHaveLength(2);
   });
 
   it("is for the owner only", async () => {
-    for (const role of ["salesperson", "admin"] as const) expect((await edit({ scope: "Mine now." }, {}, await t.addUser(role))).status).toBe(403);
+    for (const role of ["salesperson", "admin"] as const) expect((await edit("scope", "Mine now.", {}, await t.addUser(role))).status).toBe(403);
   });
 
   it.each(["approved", "failed"] as const)("returns a %s proposal to Draft", async (stage) => {
     await setStage(stage);
-    expect((await edit({ scope: "Changed after." })).status).toBe(204);
+    expect((await edit("scope", "Changed after.")).status).toBe(204);
     expect((await open()).stage).toBe("draft");
   });
 
   it.each(["in_review", "sending", "delivered"] as const)("is locked while %s", async (stage) => {
     await setStage(stage);
-    expect((await edit({ scope: "Too late." })).status).toBe(409);
-    expect((await view()).content.scope).toBe(wording.scope);
+    expect((await edit("scope", "Too late.")).status).toBe(409);
+    expect((await view()).content.texts).toBeUndefined();
   });
 
   it("is refused on an archived proposal", async () => {
     await t.db.proposal.update({ where: { id }, data: { archivedAt: new Date() } });
-    expect((await edit({ scope: "No." })).status).toBe(409);
+    expect((await edit("scope", "No.")).status).toBe(409);
   });
 
   it("waits for Claude and for a waiting suggestion", async () => {
-    t.claude.reply = () => JSON.stringify({ text: "A fresh take on your 3 shops." });
+    t.claude.reply = () => rewritten(t.claude.calls.at(-1)!.messages[0]!.content as string, "A fresh take.");
     await post(`/proposals/${id}/draft/regenerate`, { requestKey: randomUUID(), section: "scope" });
-    const res = await edit({ approach: "By hand." });
+    const res = await edit("approach", "By hand.");
     expect(res.status).toBe(409);
     expect(res.body.error).toContain("Keep or discard");
     await t.db.draft.update({ where: { proposalId: id }, data: { suggestion: Prisma.DbNull, status: "drafting", startedAt: new Date() } });
-    expect((await edit({ approach: "By hand." })).body.error).toContain("Claude is still writing");
+    expect((await edit("approach", "By hand.")).body.error).toContain("Claude is still writing");
     // Drafting for too long: the save goes through and the late reply is ignored.
     await t.db.draft.update({ where: { proposalId: id }, data: { startedAt: new Date(Date.now() - 121_000) } });
-    expect((await edit({ approach: "By hand." })).status).toBe(204);
+    expect((await edit("approach", "By hand.")).status).toBe(204);
     expect((await view()).status).toBe("ready");
   });
 
-  it("is never sent to Claude for next steps or wording around values", async () => {
-    await edit({ nextSteps: "PRIVATE-NEXT", pricing: { lead: "PRIVATE-PRICE", after: "" } });
-    t.claude.calls.length = 0;
-    t.claude.reply = () => JSON.stringify({ text: "A fresh take on your 3 shops." });
-    await post(`/proposals/${id}/draft/regenerate`, { requestKey: randomUUID(), section: "scope" });
-    expect(JSON.stringify(t.claude.calls[0])).not.toContain("PRIVATE");
-  });
-
   it("warns when the budget is typed into the wording around the price", async () => {
-    await edit({ pricing: { lead: "Well inside your 60k:", after: "" } });
+    await edit("pricing", "Well inside your 60k:");
     expect((await view()).budgetShown).toBe(true);
   });
 });
@@ -190,7 +208,7 @@ describe("the full stop after the goals", () => {
     await t.db.draft.update({ where: { proposalId: id }, data: { content: { ...(await view()).content, introduction: null } } });
     expect(await closing()).toBe(`${lead} ${form.goals}.`);
     const before = await versions();
-    expect((await edit({ introduction: { needs: form.needs, goals: form.goals } })).status).toBe(204);
+    expect((await save({ version: (await open()).version, section: "introduction", text: await template(t.db, id, "introduction") })).status).toBe(204);
     expect(await versions()).toEqual(before);
     expect((await view()).content.introduction).toBeNull();
   });
@@ -204,7 +222,7 @@ describe("AI results in the history", () => {
   };
   beforeEach(async () => {
     await draft();
-    t.claude.reply = () => JSON.stringify({ text: "A fresh take on your 3 shops." });
+    t.claude.reply = () => rewritten(t.claude.calls.at(-1)!.messages[0]!.content as string, "A fresh take.");
   });
 
   it("records the first draft as one version", async () => {
@@ -224,18 +242,7 @@ describe("AI results in the history", () => {
     expect((await keep()).status).toBe(204);
     const all = await versions();
     expect(all).toHaveLength(2);
-    expect(all[0].changes).toEqual([{ section: "Project scope", by: "ai", before: wording.scope, after: "A fresh take on your 3 shops.", instruction: "Shorter" }]);
-  });
-
-  it("shows an introduction's needs before its goals, whatever order the database returns", async () => {
-    await edit({ introduction: { needs: "Orders get lost.", goals: "track every order" } });
-    await edit({ introduction: { needs: "Orders often get lost.", goals: "track every order" } });
-    expect((await versions())[0].changes[0]).toMatchObject({ before: "Orders get lost.\n\ntrack every order", after: "Orders often get lost.\n\ntrack every order" });
-
-    t.claude.reply = () => JSON.stringify({ needs: "Orders go missing.", goals: "cut entry time by 50%" });
-    await post(`/proposals/${id}/draft/regenerate`, { requestKey: randomUUID(), section: "introduction", instruction: "" });
-    expect((await keep()).status).toBe(204);
-    expect((await versions())[0].changes[0]).toMatchObject({ before: "Orders often get lost.\n\ntrack every order", after: "Orders go missing.\n\ncut entry time by 50%" });
+    expect(all[0].changes).toMatchObject([{ section: "Project scope", by: "ai", before: expect.stringContaining(wording.scope), after: expect.stringMatching(/^A fresh take\. Ada Obi/), instruction: "Shorter" }]);
   });
 
   it("refuses to keep with an old version number", async () => {
@@ -300,6 +307,19 @@ describe("changing the form", () => {
     expect((await content()).deliverables).toBe(wording.deliverables);
   });
 
+  it("drops a whole section edited by hand once its form field changes", async () => {
+    await change("scope", "We will", "We shall");
+    expect((await save({ scope: "Connect 9 shops to the stock system" })).status).toBe(204);
+    expect((await content()).texts.scope).toBeUndefined();
+    expect(await template(t.db, id, "scope")).toContain("Connect 9 shops to the stock system");
+  });
+
+  it("unlocks words the form no longer holds, so they can be corrected by hand", async () => {
+    await t.db.draft.update({ where: { proposalId: id }, data: { content: { ...(await content()), texts: { approach: "A {{Services|weekly report}} and {{Services|Order sync}}." } } } });
+    await save({ services: "Order sync and a monthly report" });
+    expect((await content()).texts.approach).toBe("A weekly report and {{Services|Order sync}}.");
+  });
+
   it("saves a change that touches no wording without asking for a check", async () => {
     await save({ jobTitle: "COO" });
     expect((await view()).checkApproach).toBe(false);
@@ -317,7 +337,7 @@ describe("changing the form", () => {
 
   it("stops asking once the approach is rewritten by hand", async () => {
     await save({ price: "$70,000" });
-    await edit({ approach: "We start small." });
+    await edit("approach", "We start small.");
     expect((await view()).checkApproach).toBe(false);
   });
 
@@ -376,7 +396,7 @@ describe("duplicating a sent proposal", () => {
   });
   beforeEach(async () => {
     await draft();
-    await edit({ scope: "Hand-written scope." });
+    await edit("scope", "Hand-written scope.");
     const item = { proposalId: id, addedById: seller.id, kind: "CLIENT_INFO" as const };
     await t.db.material.create({ data: { ...item, requestKey: randomUUID(), status: "ready", name: "call.pdf", fileType: "pdf", text: "Notes from the call.", chars: 20 } });
     await t.db.material.create({ data: { ...item, requestKey: randomUUID(), status: "removing", name: "gone", text: "x", chars: 1 } });
@@ -390,7 +410,7 @@ describe("duplicating a sent proposal", () => {
     expect(res.status).toBe(201);
     const made = await copy(res.body.id);
     expect(made.proposal).toMatchObject({ stage: "draft", version: 1, ownerId: seller.id, company: "Acme Foods", price: "$50,000", budgetUsd: "60k" });
-    expect(made.draft).toMatchObject({ status: "ready", tokens: 0, content: { scope: "Hand-written scope.", approach: wording.approach } });
+    expect(made.draft).toMatchObject({ status: "ready", tokens: 0, content: { texts: { scope: expect.stringMatching(/^Hand-written scope\./) }, approach: wording.approach } });
     expect(made.material).toMatchObject([{ name: "call.pdf", isFile: false, chars: 20, kind: "CLIENT_INFO" }]);
     expect(t.claude.calls).toHaveLength(0);
     expect((await get(`/proposals/${id}`)).body.stage).toBe(stage);

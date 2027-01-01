@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { markFacts, type Fact } from "../../client/lib/facts";
+import { markFacts, type Fact } from "@/contracts/facts";
 
 const needs = "Automate the reconciliation of daily trade reports across 3 internal systems, with an audit trail to support compliance.";
 const scope = "Build a matching engine that will flag mismatches over $500, after a 2-week discovery phase and ending in UAT.";

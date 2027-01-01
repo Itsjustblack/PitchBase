@@ -1,5 +1,6 @@
 import type { Me } from "@/contracts/account";
-import { introText, proposalDocument, type DraftContent, type Section } from "@/contracts/draft";
+import { BLOCK_KEYS, type BlockKey, type DraftContent, type Facts } from "@/contracts/draft";
+import { sectionPieces, toTemplate } from "@/contracts/section";
 import type { Db } from "@/core/db";
 import { HttpError } from "@/core/errors";
 import { Prisma, type Proposal } from "@/generated/prisma/client";
@@ -10,9 +11,15 @@ import { toForm } from "@/services/drafting/run";
 import { assertCanReword } from "@/services/proposal/access";
 import { inTurnOrder } from "@/services/review/utils";
 
-export type Suggestion = { key: string; section: Section; value: DraftContent[Section]; instruction: string };
+/** template: the whole new section. Ones made before sections were rewritten whole hold `value`, Claude's part alone. */
+export type Suggestion = { key: string; section: BlockKey; template?: string; value?: string | { needs: string; goals: string } | null; instruction: string };
 
-export type Part = string | NonNullable<DraftContent["introduction"]> | { lead: string; after: string };
+/** The draft as it would be with this section's text replaced. */
+export const withText = (content: DraftContent, key: BlockKey, template: string): DraftContent => ({ ...content, texts: { ...content.texts, [key]: template } });
+
+/** The whole section a waiting suggestion offers. */
+export const offered = (facts: Facts, content: DraftContent, { section, template, value }: Suggestion) =>
+  template ?? toTemplate(sectionPieces(facts, { ...content, [section]: value }, section));
 
 export const NOTHING = Prisma.DbNull;
 const withPeople = { owner: { select: { name: true } }, reviewers: inTurnOrder };
@@ -26,24 +33,19 @@ export async function changeable(db: Db, id: unknown, user: Me) {
   return proposal;
 }
 
-/** Two-part text is joined by name: the database does not keep the order it was saved in. */
-export function asText(value: Part | null | undefined) {
-  if (!value) return "";
-  if (typeof value === "string") return value;
-  return "needs" in value ? introText(value) : `${value.lead}\n\n${value.after}`;
-}
+export const factsOf = (proposal: Proposal & { owner: { name: string } }): Facts => ({ ...toForm(proposal), ownerName: proposal.owner.name });
 
 /** Whether the private budget shows anywhere the client would read, apart from the price and timeline. */
 export function budgetShown(proposal: Proposal & { owner: { name: string } }, content: DraftContent | null, suggestion: Suggestion | null) {
   if (!content || !proposal.budgetUsd) return false;
   const budget = new Set(findNumbers(proposal.budgetUsd).map((n) => n.key));
-  const versions = [content, ...(suggestion ? [{ ...content, [suggestion.section]: suggestion.value }] : [])];
-  const facts = { ...toForm(proposal), ownerName: proposal.owner.name };
+  const facts = factsOf(proposal);
+  const versions = [content, ...(suggestion ? [withText(content, suggestion.section, offered(facts, content, suggestion))] : [])];
   const text = versions
-    .flatMap((version) => proposalDocument(facts, version).blocks)
+    .flatMap((version) => BLOCK_KEYS.flatMap((key) => sectionPieces(facts, version, key)))
     // The price and timeline themselves are the form's; the wording around them is checked.
-    .map((block) => [block.lead, block.key === "pricing" || block.key === "timeline" ? "" : block.body, block.after].join("\n"))
-    .join("\n");
+    .map((piece) => (piece.slot === "price" || piece.slot === "timeline" ? "\n" : piece.text))
+    .join("");
   return findNumbers(text).some((n) => budget.has(n.key));
 }
 

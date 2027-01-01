@@ -6,6 +6,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { readMaterial } from "@/services/material/read-material";
 import { sendProblem } from "@/services/review/send-problem";
 import { testApp } from "./app";
+import { handText, rewritten } from "./sections";
 
 type TestApp = Awaited<ReturnType<typeof testApp>>;
 type User = Awaited<ReturnType<TestApp["addUser"]>>;
@@ -77,10 +78,10 @@ const submit = async (reviewers: User[] = [amy, ben], user: User = owner) => pos
 const approve = async (user: User, at?: number) => post("/review/approve", { version: at ?? (await version()) }, user);
 const requestChanges = async (user: User, comment = "Tighten the scope") => post("/review/changes", { version: await version(), comment }, user);
 const withdraw = (user: User = owner) => post("/review/withdraw", {}, user);
-const edit = async (user: User, scope = "We connect all 3 shops.") => put("/draft/text", { version: await version(), sections: { scope } }, user);
+const edit = async (user: User, scope = "We connect all 3 shops.") => put("/draft/text", { version: await version(), ...(await handText(t.db, id, "scope", scope)) }, user);
 const canSend = () => sendProblem(t.db, id);
 const regenerate = (user: User, key: string = randomUUID()) => {
-  t.claude.reply = () => JSON.stringify({ text: "A fresh take on your 3 shops." });
+  t.claude.reply = () => rewritten(t.claude.calls.at(-1)!.messages[0]!.content as string, "A fresh take.");
   return post("/draft/regenerate", { requestKey: key, section: "scope" }, user);
 };
 const told = async (user: User) => (await t.db.notice.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } })).map((n) => n.message);

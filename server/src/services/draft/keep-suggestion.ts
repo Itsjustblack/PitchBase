@@ -1,10 +1,11 @@
 import type { Me } from "@/contracts/account";
-import { SECTION_LABELS, type DraftContent } from "@/contracts/draft";
+import { BLOCK_LABELS, parseSlots, piecesText, type DraftContent } from "@/contracts/draft";
+import { sectionPieces } from "@/contracts/section";
 import type { Db } from "@/core/db";
 import { HttpError, read } from "@/core/errors";
 import { DraftMessages } from "@/messages/draft";
 import { suggestionSchema } from "@/services/draft/schemas";
-import { asText, changeable, NOTHING, type Suggestion } from "@/services/draft/utils";
+import { changeable, factsOf, NOTHING, offered, withText, type Suggestion } from "@/services/draft/utils";
 import { saveChange, versionSchema } from "@/services/proposal/save-change";
 
 /** A kept suggestion's key is stored in the version it made. */
@@ -20,17 +21,19 @@ export async function keepSuggestion(db: Db, user: Me, proposalId: unknown, body
     if (await wasKept(db, proposal.id, key)) return;
     throw new HttpError(409, DraftMessages.SUGGESTION_NOT_KEPT);
   }
-  const { section, value, instruction } = suggestion;
+  const { section, instruction } = suggestion;
   const before = row!.content as DraftContent;
-  const label = SECTION_LABELS[section];
+  const facts = factsOf(proposal);
+  const template = offered(facts, before, suggestion);
+  const label = BLOCK_LABELS[section];
   await saveChange(db, {
     proposal,
     version,
     actorId: user.id,
     action: "suggestion_kept",
     detail: label,
-    changes: [{ section: label, by: "ai", before: asText(before[section]), after: asText(value), instruction, key }],
-    draft: { content: { ...before, [section]: value }, suggestion: NOTHING, ...(section === "approach" && { checkApproach: false }) },
+    changes: [{ section: label, by: "ai", before: piecesText(sectionPieces(facts, before, section)), after: piecesText(parseSlots(template, facts)), instruction, key }],
+    draft: { content: withText(before, section, template), suggestion: NOTHING, ...(section === "approach" && { checkApproach: false }) },
     keeping: key,
   }).catch(async (error) => {
     // The other click of a double click saved first.

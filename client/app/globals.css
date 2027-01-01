@@ -70,6 +70,28 @@
   }
 }
 
+/* Words Claude is rewriting: dimmed, with a band of light sweeping across every line. */
+@theme {
+  --animate-rewriting: rewriting 1.6s linear infinite;
+  @keyframes rewriting {
+    from { background-position: 200% 0; }
+    to { background-position: 0% 0; }
+  }
+}
+@utility rewriting {
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  color: var(--color-muted-foreground);
+  background-color: color-mix(in oklab, var(--color-rewrite) 25%, transparent);
+  background-image: linear-gradient(100deg, transparent 30%, var(--color-rewrite) 50%, transparent 70%);
+  background-size: 200% 100%;
+  animation: var(--animate-rewriting);
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+    background-image: none;
+  }
+}
+
 /* Small code-style label: table headings, card titles, captions. */
 @utility label-mono {
   font-family: var(--font-geist-mono), monospace;
@@ -195,8 +217,9 @@
   cursor: pointer;
 }
 
-/* Selecting text in the proposal document reads as "picked for rewriting", not an ordinary text selection. */
-.proposal-doc ::selection {
+/* Selecting a section's words reads as "picked", not an ordinary text selection. Headings keep the ordinary one. */
+[data-words]::selection,
+[data-words] *::selection {
   background-color: var(--color-rewrite);
   color: var(--color-rewrite-foreground);
 }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Me } from "@/contracts/account";
-import type { DraftContent } from "@/contracts/draft";
+import { hasApproach, type DraftContent } from "@/contracts/draft";
 import { HttpError, read } from "@/core/errors";
 import { DraftMessages } from "@/messages/draft";
 import { ReviewMessages } from "@/messages/review";
@@ -47,7 +47,7 @@ export async function submitForReview(deps: ReviewDeps, user: Me, proposalId: st
     const draft = await settleDraft(tx, id);
     const content = draft?.content as DraftContent | null | undefined;
     if (!content) throw new HttpError(409, DraftMessages.DRAFT_FIRST);
-    if (content.approach === null) throw new HttpError(409, ReviewMessages.APPROACH_MISSING);
+    if (!hasApproach(content)) throw new HttpError(409, ReviewMessages.APPROACH_MISSING);
     if (draft!.checkApproach) throw new HttpError(409, ReviewMessages.CHECK_APPROACH_FIRST);
     await tx.reviewer.deleteMany({ where: { proposalId: id } });
     await tx.reviewer.createMany({ data: reviewerIds.map((userId, position) => ({ proposalId: id, userId, position })) });

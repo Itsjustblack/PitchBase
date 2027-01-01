@@ -1,11 +1,12 @@
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type Anthropic from "@anthropic-ai/sdk";
-import { introText, SECTIONS, type DraftContent, type Section } from "@/contracts/draft";
+import { introText, SECTIONS, type DraftContent, type Piece, type Section } from "@/contracts/draft";
+import { lockNew, toTemplate } from "@/contracts/section";
 import { z } from "zod";
 import { log, safeError } from "@/core/logger";
 import type { Claude, ClaudeRequest, Purpose } from "@/core/integrations/claude";
 import { checkNumbers } from "@/services/drafting/numbers";
-import { draftPrompt, SYSTEM, type DraftInput, type Rewrite } from "@/services/drafting/prompt";
+import { draftPrompt, rewritePrompt, SYSTEM, type DraftInput, type Rewrite } from "@/services/drafting/prompt";
 import { DraftMessages } from "@/messages/draft";
 
 export type Outcome = "ok" | "number_check" | "refused" | "cut_off" | "unreadable" | "error";
@@ -16,7 +17,6 @@ export type RecordCall = (reply: Anthropic.Message | null, outcome: Outcome) => 
 export class DraftFailure extends Error {}
 
 const words = z.string().trim().min(1);
-const intro = z.object({ needs: words, goals: words });
 const whole = z.object({ needs: words, goals: words, scope: words, approach: words, deliverables: words });
 const single = z.object({ text: words });
 
@@ -53,13 +53,21 @@ export async function call<T>(claude: Claude, purpose: Purpose, system: string, 
   }
 }
 
-/** Which sections of a reply fail the number check, and the numbers to name. */
-function check({ form, material }: DraftInput, parts: Parts) {
+// A digit in the client's own name is not a claim.
+const withoutNames = ({ form }: DraftInput, text: string) => text.replaceAll(form.company, "").replaceAll(form.clientName, "");
+
+/** Every text a number may come from. */
+const allowedNumbers = (input: DraftInput, also: string[] = []) => {
+  const { form, material } = input;
   const client = material.filter((m) => m.kind === "CLIENT_INFO").map((m) => m.text);
-  const allowed = [form.price, form.needs, form.goals, form.scope, form.services, ...client];
+  return [form.price, form.needs, form.goals, form.scope, form.services, ...client, ...also].map((text) => withoutNames(input, text));
+};
+
+/** Which sections of a reply fail the number check, and the numbers to name. */
+function check(input: DraftInput, parts: Parts) {
+  const { form } = input;
+  const allowed = allowedNumbers(input);
   const keep: { [S in Section]: string[] } = { introduction: [form.goals], scope: [form.scope], approach: [], deliverables: [form.services] };
-  // A digit in the client's own name is not a claim.
-  const withoutNames = (text: string) => text.replaceAll(form.company, "").replaceAll(form.clientName, "");
   const failed: Section[] = [];
   const invented = new Set<string>();
   const missing = new Set<string>();
@@ -67,7 +75,7 @@ function check({ form, material }: DraftInput, parts: Parts) {
     const part = parts[section];
     if (part == null) continue;
     const text = typeof part === "string" ? part : introText(part);
-    const result = checkNumbers(withoutNames(text), allowed.map(withoutNames), keep[section].map(withoutNames));
+    const result = checkNumbers(withoutNames(input, text), allowed, keep[section].map((t) => withoutNames(input, t)));
     result.invented.forEach((n) => invented.add(n));
     result.missing.forEach((n) => missing.add(n));
     if (result.invented.length || result.missing.length) failed.push(section);
@@ -75,69 +83,70 @@ function check({ form, material }: DraftInput, parts: Parts) {
   return { failed, invented: [...invented], missing: [...missing] };
 }
 
-/** Asks, and on a failed number check asks once more, naming the numbers. */
-async function ask<T>(claude: Claude, input: DraftInput, prompt: string, schema: z.ZodType<T>, toParts: (value: T) => Parts, record: RecordCall) {
-  let best: { value: T; parts: Parts; failed: Section[]; numbers: string[] } | undefined;
-  let retryNote = "";
+/** What is wrong with a reply, and how to say so to Claude; no note means it passed. */
+type Verdict<T> = { result: T; note: string };
+
+/** Asks, and when the reply fails its check asks once more, saying why. */
+async function ask<A, T>(claude: Claude, prompt: string, schema: z.ZodType<A>, judge: (answer: A) => Verdict<T>, record: RecordCall) {
+  let best: Verdict<T> | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const result = await call(claude, "draft", SYSTEM, schema, prompt + retryNote);
-    if ("problem" in result) {
-      await record(result.reply, result.outcome);
+    const reply = await call(claude, "draft", SYSTEM, schema, best ? `${prompt}\n\n${best.note}` : prompt);
+    if ("problem" in reply) {
+      await record(reply.reply, reply.outcome);
       // A failed second try counts as failing the check again.
       if (best) return best;
-      throw new DraftFailure(result.problem);
+      throw new DraftFailure(reply.problem);
     }
-    const parts = toParts(result.value);
-    const { failed, invented, missing } = check(input, parts);
-    await record(result.reply, failed.length ? "number_check" : "ok");
-    best = { value: result.value, parts, failed, numbers: [...invented, ...missing] };
-    if (!failed.length) break;
-    retryNote = "\n\nYour last reply failed the number check.";
-    if (invented.length) retryNote += ` These numbers are not in the details, so do not use them: ${invented.join(", ")}.`;
-    if (missing.length) retryNote += ` These numbers from the details were left out, so keep them: ${missing.join(", ")}.`;
+    best = judge(reply.value);
+    await record(reply.reply, best.note ? "number_check" : "ok");
+    if (!best.note) break;
   }
   return best!;
 }
 
+function numbersNote(invented: string[], missing: string[]) {
+  if (!invented.length && !missing.length) return "";
+  let note = "Your last reply failed the number check.";
+  if (invented.length) note += ` These numbers are not in the details, so do not use them: ${invented.join(", ")}.`;
+  if (missing.length) note += ` These numbers from the details were left out, so keep them: ${missing.join(", ")}.`;
+  return note;
+}
+
 /** The whole draft. A section that fails the check twice is null: the form text, or Retry. */
 export async function writeDraft(claude: Claude, input: DraftInput, record: RecordCall) {
-  const toParts = (v: z.infer<typeof whole>) => ({ introduction: { needs: v.needs, goals: v.goals }, scope: v.scope, approach: v.approach, deliverables: v.deliverables });
-  const { parts, failed } = await ask(claude, input, draftPrompt(input), whole, toParts, record);
-  const content = { ...parts } as DraftContent;
+  const judge = (v: z.infer<typeof whole>) => {
+    const parts = { introduction: { needs: v.needs, goals: v.goals }, scope: v.scope, approach: v.approach, deliverables: v.deliverables };
+    const { failed, invented, missing } = check(input, parts);
+    return { result: { parts, failed }, note: numbersNote(invented, missing) };
+  };
+  const { parts, failed } = (await ask(claude, draftPrompt(input), whole, judge, record)).result;
+  const content: DraftContent = { ...parts };
   for (const section of failed) content[section] = null;
   return { content, failed };
 }
 
-/** Where the quoted passage sits, so only those words are replaced. */
-export function findQuote(current: DraftContent, section: Section, quote: string) {
-  const value = current[section];
-  if (value == null) return null;
-  if (typeof value === "string") return value.includes(quote) ? ("text" as const) : null;
-  if (value.needs.includes(quote)) return "needs" as const;
-  return value.goals.includes(quote) ? ("goals" as const) : null;
-}
+const MARKER = /\{\{(\d+)\}\}/g;
 
-/** Puts the new wording where the passage was. Every other word of the section is left untouched. */
-function splice(current: DraftContent, section: Section, quote: string, replacement: string): DraftContent[Section] {
-  const value = current[section]!;
-  // A function replacement, or $& and friends in the new text would be read as patterns.
-  const put = (text: string) => text.replace(quote, () => replacement);
-  if (typeof value === "string") return put(value);
-  return value.needs.includes(quote) ? { ...value, needs: put(value.needs) } : { ...value, goals: put(value.goals) };
-}
-
-/** One new section. If it fails the check twice the old text stays. */
-export async function rewriteSection(claude: Claude, input: DraftInput, rewrite: Rewrite, record: RecordCall) {
-  const { section, quote, current } = rewrite;
-  const prompt = draftPrompt(input, rewrite);
-  // A highlighted passage comes back on its own and is spliced in, so the check still sees the whole section.
-  const toParts = quote
-    ? (v: z.infer<typeof single>): Parts => ({ [section]: splice(current, section, quote, v.text) })
-    : undefined;
-  const result =
-    !quote && section === "introduction"
-      ? await ask(claude, input, prompt, intro, (v): Parts => ({ introduction: v }), record)
-      : await ask(claude, input, prompt, single, toParts ?? ((v): Parts => ({ [section]: v.text })), record);
-  if (result.failed.length) throw new DraftFailure(DraftMessages.wrongNumbers(result.numbers.join(", ")));
-  return result.parts[section]!;
+/** New wording for a section or a passage of it, as saved text. If it fails its check twice the old text stays. */
+export async function rewriteSection(claude: Claude, input: DraftInput, ownerName: string, rewrite: Rewrite, record: RecordCall) {
+  const { section, before, middle, after, keep = [] } = rewrite;
+  const locks = middle.filter((p) => p.from);
+  // Numbers already in the wording around the form's words were put there by a person or passed this check before.
+  const free = middle.filter((p) => !p.from).map((p) => p.text);
+  const judge = ({ text }: z.infer<typeof single>) => {
+    const used = Array.from(text.matchAll(MARKER), (m) => Number(m[1]));
+    const own = text.replace(MARKER, " ");
+    if (own.includes("{{") || used.length !== locks.length || new Set(used).size !== used.length || used.some((n) => n < 1 || n > locks.length)) {
+      return { result: { text, problem: DraftMessages.FORM_WORDS_LOST }, note: `Your last reply did not use each marker exactly once. Use ${locks.length ? locks.map((_, i) => `{{${i + 1}}}`).join(", ") : "no markers"}.` };
+    }
+    const { invented, missing } = checkNumbers(withoutNames(input, own), allowedNumbers(input, free), keep.map((t) => withoutNames(input, t)));
+    return { result: { text, problem: DraftMessages.wrongNumbers([...invented, ...missing].join(", ")) }, note: numbersNote(invented, missing) };
+  };
+  const { result, note } = await ask(claude, rewritePrompt(input, rewrite), single, judge, record);
+  if (note) throw new DraftFailure(result.problem);
+  const placed = result.text.split(/(\{\{\d+\}\})/).map((part): Piece => {
+    const marker = /^\{\{(\d+)\}\}$/.exec(part);
+    return marker ? locks[Number(marker[1]) - 1]! : { text: part };
+  });
+  return toTemplate([...before, ...lockNew(placed, { ...input.form, ownerName }, section), ...after]);
 }

@@ -1,28 +1,11 @@
-import { z } from "zod";
-import { text, type ProposalForm, type Stage } from "./proposal";
+import { type ProposalForm, type Stage } from "./proposal";
 
 /** The stages in which the owner may change a proposal; a change puts it back to Draft. */
 export const EDITABLE_STAGES: readonly Stage[] = ["draft", "approved", "failed"];
 
-export const MAX_TEXT = 5000;
+/** The longest a whole section may be, its slots included. */
+export const MAX_SECTION = 20_000;
 export const MAX_COMMENT = 500;
-
-const wording = text(MAX_TEXT);
-const body = wording.pipe(z.string().min(1, "Fill this in"));
-const around = z.object({ lead: wording, after: wording });
-
-/** The hand-editable parts. Send only what was changed. */
-export const sectionsSchema = z.object({
-  introduction: z.object({ needs: body, goals: body }).optional(),
-  scope: body.optional(),
-  approach: body.optional(),
-  deliverables: body.optional(),
-  timeline: around.optional(),
-  pricing: around.optional(),
-  nextSteps: body.optional(),
-});
-export type Sections = z.infer<typeof sectionsSchema>;
-
 
 export const FORM_FIELDS: Record<keyof ProposalForm, { label: string; type?: string; multiline?: boolean }> = {
   clientName: { label: "Client name" },
