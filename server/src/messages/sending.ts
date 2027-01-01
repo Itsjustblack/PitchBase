@@ -18,6 +18,16 @@ export const SendingMessages = {
   SUPPRESSED: "Resend did not send it, because this address bounced or complained before. Check the address, or ask an admin to remove it from Resend's suppression list.",
   couldNotSend: (reason: string) => `Resend could not send the email${reason}.`,
   bounced: (said: string) => `The client's mail server rejected the email. Check the address.${said}`,
+  // The same, as people read it.
+  ADDRESS_PLAIN: "The client's email address was not accepted. Check it for mistakes.",
+  ACCOUNT_PLAIN: "Our email account needs attention. Ask an admin to check it.",
+  REFUSED_PLAIN: "The email service refused it. Try again, or ask an admin for help.",
+  TOO_BUSY_PLAIN: "The email service is too busy. Try again in a few minutes.",
+  LIMIT_PLAIN: "We have reached our email limit. Try again tomorrow, or ask an admin.",
+  NO_ANSWER_PLAIN: "We cannot tell whether it arrived. Ask the client before you send it again.",
+  BOUNCED_PLAIN: "The client's mail server rejected it. Check the email address.",
+  BLOCKED_PLAIN: "This address turned away an earlier email. Check it, or ask an admin to unblock it.",
+  FAILED_PLAIN: "The email service could not send it. Try again later.",
   // Webhooks.
   WEBHOOKS_OFF: "Webhooks are off: RESEND_WEBHOOK_SECRET is not set.",
   BAD_SIGNATURE: "The signature is not valid.",

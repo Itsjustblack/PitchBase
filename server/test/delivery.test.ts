@@ -173,11 +173,13 @@ describe("a bounce", () => {
     await hook("email.bounced", emailId, BOUNCE);
     await sweepEmails(t.deps);
     expect(await stage()).toBe("failed");
-    expect(await state()).toMatchObject({ status: "bounced", reason: expect.stringMatching(/mail server rejected.*Unknown user/s) });
+    expect(await state()).toMatchObject({ status: "bounced", reason: "The client's mail server rejected it. Check the email address." });
+    // The server's own words are kept for debugging.
+    expect((await t.db.email.findUniqueOrThrow({ where: { id: emailId } })).error).toContain("Unknown user");
     for (const user of [owner, admin, admin2]) {
       const told = await bells(user);
       expect(told).toEqual([expect.stringContaining("Acme Foods")]);
-      expect(told[0]).toContain("Unknown user");
+      expect(told[0]).toContain("Check the email address.");
       expect(t.mail.sent.filter((m) => m.to === user.email)).toHaveLength(1);
     }
     expect(await bells(amy)).toEqual([]);
@@ -188,8 +190,8 @@ describe("a bounce", () => {
   });
 
   it.each([
-    ["email.failed", { failed: { reason: "reached_daily_quota" } }, /could not send.*reached daily quota/],
-    ["email.suppressed", { suppressed: { type: "OnAccountSuppressionList", message: "On the list" } }, /bounced or complained before/],
+    ["email.failed", { failed: { reason: "reached_daily_quota" } }, /reached our email limit/],
+    ["email.suppressed", { suppressed: { type: "OnAccountSuppressionList", message: "On the list" } }, /turned away an earlier email/],
   ])("shows %s as Bounced too", async (type, extra, reason) => {
     const emailId = await accepted();
     await hook(type, emailId, extra);

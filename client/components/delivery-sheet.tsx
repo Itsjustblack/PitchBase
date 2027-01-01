@@ -2,7 +2,7 @@
 
 import { LINK_STAGES, type ClientLink } from "@/lib/contracts/client-link";
 import { type Proposal } from "@/lib/contracts/proposal";
-import { type SendState } from "@/lib/contracts/sending";
+import { type SendState, type SendStatus } from "@/lib/contracts/sending";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Link2, Send } from "lucide-react";
 import { useState } from "react";
@@ -16,6 +16,26 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/me";
+import { cn } from "@/lib/utils";
+
+const STATUS_COLOR: Record<SendStatus, string> = {
+  waiting: "text-warning",
+  sent: "text-success",
+  delivered: "text-success",
+  failed: "text-destructive",
+  bounced: "text-destructive",
+  unconfirmed: "text-warning",
+  not_sent: "text-warning",
+};
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[4rem_1fr] gap-3">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="[overflow-wrap:anywhere]">{children}</dd>
+    </div>
+  );
+}
 
 const RESEND_STAGES = ["delivered", "failed"] as const;
 
@@ -82,7 +102,7 @@ export function DeliverySheet({ proposal }: { proposal: Proposal }) {
       <SheetContent className="w-full gap-0 overflow-y-auto">
         <SheetHeader className="border-b">
           <SheetTitle>Delivery</SheetTitle>
-          <SheetDescription>The client&apos;s link, and how the last send went.</SheetDescription>
+          <SheetDescription>The client&apos;s link and the last email we sent.</SheetDescription>
         </SheetHeader>
 
         <div className="grid gap-5 p-4">
@@ -91,14 +111,14 @@ export function DeliverySheet({ proposal }: { proposal: Proposal }) {
           {url && (
             <section className="grid gap-2">
               <h3 className="label-mono text-muted-foreground">Client link</h3>
-              <div className="flex items-start gap-2">
-                <p className="min-w-0 flex-1 break-all text-sm">{url}</p>
+              <div className="flex items-center gap-2 border bg-muted/40 py-1 pr-1 pl-3">
+                <p className="min-w-0 flex-1 truncate text-sm" title={url}>{url}</p>
                 <CopyButton value={url} label="client link" />
               </div>
               <p className="text-sm text-muted-foreground">{standing}</p>
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" size="sm" nativeButton={false} render={<a href={url} target="_blank" rel="noreferrer" />}>
-                  <ExternalLink /> Open it
+                  <ExternalLink /> Open link
                 </Button>
                 {me.role === "admin" && !proposal.archived && (
                   <Button variant="outline" size="sm" disabled={turn.isPending} onClick={() => (off ? turn.mutate(false) : setClosing(true))}>
@@ -111,34 +131,29 @@ export function DeliverySheet({ proposal }: { proposal: Proposal }) {
 
           {latest && (
             <section className={`grid gap-2 ${url ? "border-t pt-4" : ""}`}>
-              <h3 className="label-mono text-muted-foreground">Last send</h3>
-              <dl className="grid divide-y divide-border/25">
-                {[
-                  ["To", latest.to !== proposal.clientEmail ? `${latest.to}, not the address on the proposal` : latest.to],
-                  ["When", new Date(latest.at).toLocaleString()],
-                  ["Status", latest.status.replace("_", " ").toUpperCase()],
-                  ...(latest.reason ? [["Why", latest.reason]] : []),
-                ].map(([label, value]) => (
-                  <div key={label} className="grid gap-0.5 py-2 first:pt-0 last:pb-0">
-                    <dt className="text-xs text-muted-foreground">{label}</dt>
-                    <dd className="[overflow-wrap:anywhere]">{value}</dd>
-                  </div>
-                ))}
+              <h3 className="label-mono text-muted-foreground">Last email</h3>
+              <dl className="grid gap-2 text-sm">
+                <Row label="Status">
+                  <span className={cn("font-mono", STATUS_COLOR[latest.status])}>{latest.status.replace("_", " ").toUpperCase()}</span>
+                </Row>
+                {latest.reason && <Row label="Reason">{latest.reason}</Row>}
+                <Row label="To">{latest.to}</Row>
+                <Row label="When">{new Date(latest.at).toLocaleString()}</Row>
               </dl>
             </section>
           )}
 
           {canResend && (
             <section className="grid gap-2 border-t pt-4">
-              <h3 className="label-mono text-muted-foreground">Resend</h3>
+              <h3 className="label-mono text-muted-foreground">Resend email</h3>
               <label className="grid gap-1.5 text-sm">
                 Send to
                 <Input type="email" maxLength={254} value={resendTo} aria-invalid={badAddress} onChange={(e) => (setResendTo(e.target.value), setBadAddress(false))} />
                 {badAddress && <span className="text-xs text-destructive">Enter a valid email address</span>}
               </label>
-              <p className="text-xs text-muted-foreground">A changed address is for this send only. It does not change the proposal&apos;s own client email.</p>
+              <p className="text-xs text-muted-foreground">A new address is used for this email only.</p>
               <Button size="sm" className="justify-self-start" disabled={resend.isPending || !state.data} onClick={() => (z.email().safeParse(resendAddress).success ? setAsking(true) : setBadAddress(true))}>
-                <Send /> Resend to the client
+                <Send /> Resend email
               </Button>
             </section>
           )}
@@ -158,7 +173,7 @@ export function DeliverySheet({ proposal }: { proposal: Proposal }) {
         <ConfirmDialog
           open={asking}
           onOpenChange={setAsking}
-          title="Resend this proposal?"
+          title="Resend this email?"
           description={
             <>
               It goes to <span className="font-medium text-foreground">{resendAddress}</span> as a link to a read-only page.

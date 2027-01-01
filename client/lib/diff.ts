@@ -1,10 +1,5 @@
 export type Piece = { text: string; kind: "same" | "gone" | "new" };
 
-/** How much unchanged text to keep on each side, so the change is read in its sentence and not alone. */
-const CONTEXT = 90;
-const tail = (text: string) => (text.length > CONTEXT ? `...${text.slice(-CONTEXT)}` : text);
-const head = (text: string) => (text.length > CONTEXT ? `${text.slice(0, CONTEXT)}...` : text);
-
 /** Whether position i falls between words, before the punctuation that ends one, or at either end. */
 const atWordEdge = (text: string, i: number) => i === 0 || i === text.length || /\s/.test(text[i - 1]!) || /^(\s|[,.;:!?)]+(\s|$))/.test(text.slice(i, i + 8));
 
@@ -26,10 +21,10 @@ function diffLine(before: string, after: string): Piece[] {
     afterEnd++;
   }
   return [
-    { text: tail(before.slice(0, start)), kind: "same" },
+    { text: before.slice(0, start), kind: "same" },
     { text: before.slice(start, beforeEnd), kind: "gone" },
     { text: after.slice(start, afterEnd), kind: "new" },
-    { text: head(before.slice(beforeEnd)), kind: "same" },
+    { text: before.slice(beforeEnd), kind: "same" },
   ];
 }
 

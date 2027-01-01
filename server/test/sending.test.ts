@@ -5,6 +5,7 @@ import { createApp } from "@/app";
 import { createQueues } from "@/core/queue";
 import { RETRY_WAITS_MS } from "@/services/sending/constants";
 import { sendEmail } from "@/services/sending/send-email";
+import { plainReason } from "@/services/sending/plain-reason";
 import { settleSend } from "@/services/sending/settle-send";
 import { sweepEmails } from "@/services/sending/sweep-emails";
 import { startSending } from "@/workers/send-emails";
@@ -283,7 +284,7 @@ describe("the worker", () => {
       const told = await bells(user);
       expect(told).toHaveLength(1);
       expect(told[0]).toContain("Acme Foods");
-      expect(told[0]).toContain("domain is not verified");
+      expect(told[0]).toContain("Our email account needs attention");
       const mails = t.mail.sent.filter((m) => m.to === user.email);
       expect(mails).toHaveLength(1);
       expect(mails[0]!.html).toContain(`${CLIENT_URL}/proposals/${id}`);
@@ -687,5 +688,17 @@ describe("resending", () => {
     expect(await stage()).toBe("delivered");
     expect((await send(owner, { previousId: first })).status).toBe(409);
     expect(await emails()).toHaveLength(2);
+  });
+});
+
+describe("the reason people read", () => {
+  it.each([
+    ["refused", "Resend refused the email: Invalid `to` field. Please use our testing email address instead of domains like `example.com`. See our documentation for more information.", "The client's email address was not accepted. Check it for mistakes."],
+    ["refused", "Resend refused the email: The acme.example domain is not verified", "Our email account needs attention. Ask an admin to check it."],
+    ["refused", "Resend refused the email: Something new", "The email service refused it. Try again, or ask an admin for help."],
+    ["key", "Resend did not accept our key. Ask an admin to check it.", "Our email account needs attention. Ask an admin to check it."],
+    [null, "", ""],
+  ] as const)("puts %s, %s in plain words", (failReason, error, plain) => {
+    expect(plainReason({ error, failReason })).toBe(plain);
   });
 });

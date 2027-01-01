@@ -24,6 +24,11 @@ describe("the before and after view", () => {
     expect(shown("It costs $50,000 in all.", "It costs $50,500 in all.")).toEqual(["It costs [-$50,000-][+$50,500+] in all."]);
   });
 
+  it("never cuts a long line, as it is the only copy on screen", () => {
+    const long = "word ".repeat(60);
+    expect(shown(`${long}old ${long}end`, `${long}new ${long}end`)).toEqual([`${long}[-old-][+new+] ${long}end`]);
+  });
+
   it("shows unchanged text as unchanged, and copes with empty text", () => {
     expect(shown("Same words", "Same words")).toEqual(["Same words"]);
     expect(shown("", "New words")).toEqual(["[+New words+]"]);
