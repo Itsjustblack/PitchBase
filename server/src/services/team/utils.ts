@@ -6,12 +6,15 @@ import { HttpError } from "@/core/errors";
 import { log, safeError } from "@/core/logger";
 import { TeamMessages } from "@/messages/team";
 import { logActivity } from "@/repository/activity";
+import { listAdminIds } from "@/repository/user";
+import { notify } from "@/services/notice/notify";
 
 export type Tx = Parameters<Parameters<Db["$transaction"]>[0]>[0];
 export type User = NonNullable<Awaited<ReturnType<Tx["user"]["findUnique"]>>>;
 
 /** Emails a fresh sign-in link. If anything fails, Resend is allowed at once. */
-export async function sendInvite({ db, auth, mail, clientUrl }: Deps, actorId: string, { id, email, role }: { id: string; email: string; role: Role }) {
+export async function sendInvite(deps: Deps, actorId: string, { id, email, role }: { id: string; email: string; role: Role }) {
+  const { db, auth, mail, clientUrl } = deps;
   let reason: string = TeamMessages.PLEASE_TRY_AGAIN;
   try {
     await auth.setBanned(id, false);
@@ -24,6 +27,8 @@ export async function sendInvite({ db, auth, mail, clientUrl }: Deps, actorId: s
     });
     if (!error) return;
     reason = error.message;
+    // Only the name: Resend's message can quote addresses.
+    log.error({ error: { name: error.name } }, "invite email was refused");
   } catch (error) {
     log.error({ error: safeError(error) }, "invite failed");
   }
@@ -31,7 +36,15 @@ export async function sendInvite({ db, auth, mail, clientUrl }: Deps, actorId: s
     await tx.user.updateMany({ where: { id }, data: { invitedAt: null } });
     await logActivity(tx, { actorId, action: "invite_email_failed", detail: email });
   });
-  throw new HttpError(502, TeamMessages.inviteNotSent(email, reason));
+  const message = TeamMessages.inviteNotSent(email, reason);
+  await alertAdmins(deps, id, message).catch((error) => log.error({ error: safeError(error) }, "could not raise an invite alert"));
+  throw new HttpError(502, message);
+}
+
+/** Once a day for each person, so pressing Resend again and again does not fill the bell. */
+async function alertAdmins(deps: Deps, id: string, message: string) {
+  const day = new Date().toISOString().slice(0, 10);
+  await notify(deps, await listAdminIds(deps.db), { eventKey: `invite-failed:${id}:${day}`, message, path: "/team" });
 }
 
 /** Runs a status or role change one at a time, so two admins cannot remove each other. */

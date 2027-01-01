@@ -180,6 +180,17 @@ describe("what Sentry is told", () => {
     expect(await reports()).toHaveLength(2);
   });
 
+  it("reports a refused invite email with why, and nothing private", async () => {
+    t.mail.failWith = { name: "invalid_api_key", message: SECRETS.join(" "), statusCode: 401 };
+    const res = await request(t.app).post("/api/team").set(admin.header).send({ email: "client@secret.example", role: "salesperson" });
+    expect(res.status).toBe(502);
+    const all = await reports();
+    const invites = all.filter((report) => report.includes("invite email was refused"));
+    expect(invites).toHaveLength(1);
+    expect(invites[0]).toContain("invalid_api_key");
+    for (const secret of SECRETS) expect(all.join() + (await logs())).not.toContain(secret);
+  });
+
   it("reports an error in the background worker", async () => {
     vi.spyOn(t.db.email, "findUnique").mockRejectedValue(new Error("client@secret.example"));
     const id = await waitingEmail();
