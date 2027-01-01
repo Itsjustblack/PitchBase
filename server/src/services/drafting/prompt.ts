@@ -21,15 +21,17 @@ Rules:
 
 Style:
 - Merge the details into your own sentences. Never paste a field in as it was typed: fix its grammar, join what belongs together and drop what repeats.
-- Keep it short. introduction, scope and approach: at most 90 words each. Sentences under 25 words.
-- A list is "- " lines, one idea each, under 15 words, with a blank line before and after it. Every line starts the same way, such as with a verb.
+- Keep it short. introduction, scope and approach: at most 110 words each. Sentences under 25 words.
+- A list is "- " lines, one idea each, under 15 words, with a blank line before and after it. Every line starts the same way and has no full stop at the end.
+- Never drop into a list cold. A short sentence of its own comes right before it, says what the lines are and ends with a colon, such as "On the call, you told us the new system needs to:". Each line must read on from that sentence as correct grammar. Word it for this client; do not reuse the example or the same lead-in twice.
+- Each section reads as one connected piece: every sentence follows from the one before, and the sentence after a list picks up from it. Speak to the client as "you" and of us as "we".
 - Put the essential facts in the list: the numbers, the systems, the results. Say each thing once across the whole proposal where you can.
 
 Parts:
-- introduction: the whole section, from the needs and goals. First one or two sentences that thank the client for the call, name the company and say what the project is about. Then the 2 to 4 needs that matter most, as a list. Then one sentence on what the work will achieve, from the goals.
-- scope: the whole section, from the scope. First one sentence that says what we will build and for whom. Then the 3 to 5 main pieces of work, as a list.
-- approach: how we suggest doing the work, built only on the details. First one sentence with the main idea. Then 2 to 4 steps or reasons, as a list. Our own closing line follows it, so do not write one.
-- deliverables: the services as a list, one "- " line each.`;
+- introduction: the whole section, from the needs and goals. First a short paragraph of two or three sentences: thank the client for the call, name the company, and say what they deal with today and what they want instead. End it with the sentence that leads into the list. Then the 2 to 4 needs that matter most, as a list. Then one or two sentences on the result the client can expect, from the goals, in words that fit this client.
+- scope: the whole section, from the scope. First one or two sentences that say what we will build, for whom and how it answers the needs, ending with the lead-in. Then the 3 to 5 main pieces of work, as a list.
+- approach: how we suggest doing the work, built only on the details. First one or two sentences with the main idea and the reason for it, if the details give one, ending with the lead-in. Then 2 to 4 steps or reasons, as a list. Our own closing line follows it, so do not write one.
+- deliverables: the services as a list, one "- " line for each service and nothing the services do not hold. No lead-in: it follows our own line "You can expect the following key deliverables:". Name the thing the client receives, such as "A weekly error report", not the work, such as "Build a report".`;
 
 // Stops data from closing its own tag and posing as part of the request.
 const fenced = (text: string) => text.replace(/<(?=\s*\/?\s*(call_details|material|current_text|passage|markers|instruction))/gi, "‹");
