@@ -2,13 +2,16 @@
 
 import { meSchema } from "@/lib/contracts/account";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Lock, Unplug } from "lucide-react";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { AppNav } from "@/components/app-nav";
+import { Blocked } from "@/components/blocked";
+import { LeaveGuard } from "@/components/leave-guard";
 import { LoadingScreen } from "@/components/loading";
 import { NoticeBell } from "@/components/notice-bell";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { api, ApiError } from "@/lib/api";
@@ -40,15 +43,30 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   // A refusal wins over the copy kept from before the user was revoked.
   if (refused || (!me.data && me.error))
     return (
-      <main className="mx-auto grid w-full max-w-md gap-3 p-6">
-        <Alert variant="destructive">
-          <AlertTitle>{refused ? "No access" : "Could not load your account"}</AlertTitle>
-          <AlertDescription>{me.error!.message}</AlertDescription>
-        </Alert>
-        {!refused && <Button onClick={() => me.refetch()}>Try again</Button>}
-        <Button variant="outline" onClick={signOut}>
-          Sign out
-        </Button>
+      <main className="flex flex-1 flex-col">
+        {refused ? (
+          <Blocked fullPage icon={Lock} title="You don't have access" actions={<Button onClick={signOut}>Sign in with another account</Button>}>
+            This account can&apos;t use Pitch Base. An admin may have removed it, or it was never invited. If that looks wrong, ask an admin on your team to invite you again.
+          </Blocked>
+        ) : (
+          <Blocked
+            fullPage
+            icon={Unplug}
+            title="We couldn't load your account"
+            actions={
+              <>
+                <Button disabled={me.isFetching} onClick={() => me.refetch()}>
+                  {me.isFetching ? "Trying..." : "Try again"}
+                </Button>
+                <Button variant="outline" onClick={signOut}>
+                  Sign out
+                </Button>
+              </>
+            }
+          >
+            {me.error!.message}
+          </Blocked>
+        )}
       </main>
     );
 
@@ -58,6 +76,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     <MeContext.Provider value={me.data}>
       <SidebarProvider>
         <AppNav />
+        <LeaveGuard />
         <SidebarInset className="min-w-0 bg-muted/40 dark:bg-background">
           <header className="sticky top-0 z-10 flex h-14 items-center gap-2 border-b bg-background px-4 md:px-6 print:hidden">
             <SidebarTrigger className="-ml-1.5" />
@@ -67,9 +86,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </header>
           <div className="mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)] content-start gap-6 p-4 md:p-6">
             {current && !current.roles.includes(me.data.role) ? (
-              <Alert>
-                <AlertDescription>Your role cannot open this page.</AlertDescription>
-              </Alert>
+              <Blocked
+                icon={Lock}
+                title={`${current.label} is for admins`}
+                actions={
+                  <Button nativeButton={false} render={<Link href="/proposals" />}>
+                    Go to proposals
+                  </Button>
+                }
+              >
+                You&apos;re signed in as a {me.data.role}. If you need this page, ask an admin to change your role.
+              </Blocked>
             ) : (
               children
             )}

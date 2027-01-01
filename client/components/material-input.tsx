@@ -10,6 +10,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { useUnsaved } from "@/lib/unsaved";
 import { env } from "@/lib/env";
 
 type StartReply = { id: string; status: "ready" | "uploading"; signedUrl?: string; token?: string };
@@ -39,6 +40,8 @@ type Props = {
   /** Ids this box owns are hidden from the list above it. */
   onOwn: (id: string | null) => void;
   disabled?: boolean;
+  /** Shows a Save button, and asks before leaving with text not saved. */
+  saveHere?: boolean;
   onChange: () => Promise<void>;
   /** Told whenever the box gains or loses unsaved, non-blank text. */
   onTyped?: (typed: boolean) => void;
@@ -46,7 +49,7 @@ type Props = {
 };
 
 /** Pasted text, kept here until the step is submitted, and files that upload as soon as they are chosen. */
-export function MaterialInput({ kind, path, placeholder, onOwn, disabled, onChange, onTyped, ref }: Props) {
+export function MaterialInput({ kind, path, placeholder, onOwn, disabled, saveHere, onChange, onTyped, ref }: Props) {
   const [text, setText] = useState("");
   const [mine, setMine] = useState<{ id: string; text: string } | null>(null);
   const [picker, setPicker] = useState(0);
@@ -124,7 +127,9 @@ export function MaterialInput({ kind, path, placeholder, onOwn, disabled, onChan
   }, [text, onTyped]);
 
   const busy = save.isPending || upload.isPending;
-  const status = save.isPending ? "Saving..." : mine && text.trim() === mine.text ? "Saved" : text.trim() ? "Saved when you move on" : "";
+  const unsaved = text.trim() !== (mine?.text ?? "");
+  useUnsaved(!!saveHere && unsaved);
+  const status = save.isPending ? "Saving..." : mine && text.trim() === mine.text ? "Saved" : text.trim() ? (saveHere ? "Not saved yet" : "Saved when you move on") : "";
 
   return (
     <div className="grid gap-2">
@@ -156,6 +161,11 @@ export function MaterialInput({ kind, path, placeholder, onOwn, disabled, onChan
         </Button>
         <span className="text-xs text-muted-foreground">PDF, Word or text, up to {MAX_FILE_MB} MB each.</span>
         {status && <span className="ml-auto text-xs text-muted-foreground">{status}</span>}
+        {saveHere && unsaved && (
+          <Button type="button" size="sm" disabled={disabled || busy} onClick={() => save.mutate()}>
+            Save text
+          </Button>
+        )}
       </div>
       {Object.entries(progress).map(([key, { name, percent }]) => (
         <div key={key} className="grid gap-1">

@@ -8,7 +8,7 @@ import { Archive, ArrowLeft, Pencil, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
-import { ClientView } from "@/components/client-view";
+import { ClientView, ProposalProblem } from "@/components/client-view";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DeliverySheet } from "@/components/delivery-sheet";
 import { DetailsSheet } from "@/components/details-sheet";
@@ -59,7 +59,7 @@ export default function ProposalPage() {
     return (
       <>
         <BackToList />
-        {proposal.error ? <FormError message={proposal.error.message} /> : <Loading shape="document" />}
+        {proposal.error ? <ProposalProblem error={proposal.error} /> : <Loading shape="document" />}
       </>
     );
   }
