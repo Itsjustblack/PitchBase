@@ -15,7 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/me";
@@ -105,7 +105,7 @@ export function ReviewSheet({ proposal }: { proposal: Proposal }) {
           </Button>
         }
       />
-      <SheetContent overlay={!beside} data-quoting={beside || undefined} className={cn("w-full gap-0 overflow-y-auto", beside && "select-none")}>
+      <SheetContent overlay={!beside} data-quoting={beside || undefined} className={cn("w-full gap-0", beside && "select-none")}>
         <SheetHeader className="border-b">
           <SheetTitle>{label}</SheetTitle>
           <SheetDescription>
@@ -113,7 +113,7 @@ export function ReviewSheet({ proposal }: { proposal: Proposal }) {
           </SheetDescription>
         </SheetHeader>
 
-        <div className="grid gap-5 p-4">
+        <SheetBody className="grid content-start gap-5 p-4">
           <FormError message={act.error?.message} />
 
           {request && (
@@ -243,7 +243,7 @@ export function ReviewSheet({ proposal }: { proposal: Proposal }) {
               )}
             </>
           )}
-        </div>
+        </SheetBody>
 
         <ConfirmDialog
           open={approving}

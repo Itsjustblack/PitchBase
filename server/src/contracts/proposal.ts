@@ -85,16 +85,16 @@ export const proposalSchema = z.object({
 export type ProposalForm = z.infer<typeof proposalSchema>;
 
 
-/** One row of GET /api/proposals. A colleague's row has the first four fields only. */
+/** One row of GET /api/proposals. A colleague's row has the first six fields only. */
 export type ProposalRow = {
   id: string;
   clientName: string;
   company: string;
   stage: Stage;
+  ownerName: string;
+  ownerRevoked: boolean;
   title?: string;
   ownerId?: string;
-  ownerName?: string;
-  ownerRevoked?: boolean;
   updatedAt?: string;
   /** In review and waiting for the person asking. */
   yourTurn?: boolean;

@@ -535,7 +535,7 @@ describe("who sees what", () => {
     await demote(amy);
     const list = (await api().get("/api/proposals").set(amy.header)).body;
     expect(list.cards.review).toBe(0);
-    expect(list.proposals[0]).toEqual({ id, clientName: "Ada Obi", company: "Acme Foods", stage: "in_review" });
+    expect(list.proposals[0]).toEqual({ id, clientName: "Ada Obi", company: "Acme Foods", stage: "in_review", ownerName: "Test salesperson", ownerRevoked: false });
   });
 
   it("does not let a reviewer duplicate someone else's sent proposal", async () => {
