@@ -46,7 +46,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <main className="flex flex-1 flex-col">
         {refused ? (
           <Blocked fullPage icon={Lock} title="You don't have access" actions={<Button onClick={signOut}>Sign in with another account</Button>}>
-            This account can&apos;t use Pitch Base. An admin may have removed it, or it was never invited. If that looks wrong, ask an admin on your team to invite you again.
+            This account can&apos;t use PitchBase. An admin may have removed it, or it was never invited. If that looks wrong, ask an admin on your team to invite you again.
           </Blocked>
         ) : (
           <Blocked
@@ -80,7 +80,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <SidebarInset className="min-w-0 bg-muted/40 dark:bg-background">
           <header className="sticky top-0 z-10 flex h-14 items-center gap-2 border-b bg-background px-4 md:px-6 print:hidden">
             <SidebarTrigger className="-ml-1.5" />
-            <span className="label-mono mr-auto truncate">{current?.label ?? "Pitch Base"}</span>
+            <span className="label-mono mr-auto truncate">{current?.label ?? "PitchBase"}</span>
             <NoticeBell />
             <ThemeToggle />
           </header>

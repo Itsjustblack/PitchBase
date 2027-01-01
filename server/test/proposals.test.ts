@@ -207,6 +207,19 @@ describe("the list", () => {
     expect(await found("%")).toEqual([]);
   });
 
+  it("tells two proposals for one company apart by title, which a colleague neither sees nor finds", async () => {
+    await create(seller, form({ title: "Order Sync" }));
+    await create(seller, form({ title: "Warehouse Report" }));
+    await create(seller);
+    const titles = async (user: User, search = "") => (await list(user, { search })).body.proposals.map((p: { title?: string }) => p.title).sort();
+    expect(await titles(seller)).toEqual(["", "Order Sync", "Warehouse Report"]);
+    expect(await titles(seller, "warehouse")).toEqual(["Warehouse Report"]);
+    expect(await titles(await t.addUser("admin"), "warehouse")).toEqual(["Warehouse Report"]);
+    const colleague = await t.addUser("salesperson");
+    expect(await titles(colleague, "warehouse")).toEqual([]);
+    expect(await titles(colleague)).toEqual([undefined, undefined, undefined]);
+  });
+
   it("keeps failed emails to admins and, for their own work, salespeople", async () => {
     const colleague = await t.addUser("salesperson");
     for (const [user, company] of [[seller, "Mine"], [colleague, "Theirs"]] as const) {

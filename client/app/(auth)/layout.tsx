@@ -37,7 +37,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           <div className="mx-auto flex w-full flex-1 flex-col justify-center px-4 py-8 sm:w-87.5 sm:px-0">{children}</div>
 
           <div className="flex items-center justify-between gap-4 px-6 py-5 text-sm text-muted-foreground lg:px-10">
-            <span>&copy; {new Date().getFullYear()} Pitch Base</span>
+            <span>&copy; {new Date().getFullYear()} PitchBase</span>
             <span>Invite only</span>
           </div>
         </div>

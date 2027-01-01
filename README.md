@@ -1,4 +1,4 @@
-# Pitch Base
+# PitchBase
 
 A web app that turns the notes from a sales call into a client proposal. A salesperson enters the details, Claude drafts the wording, an admin approves it, and only then can it go to the client.
 

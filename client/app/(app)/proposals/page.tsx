@@ -71,7 +71,7 @@ export default function Proposals() {
       </div>
       {me.role === "admin" && <AiSpendLine />}
       <div className="flex flex-col gap-2 sm:flex-row">
-        <Input aria-label="Search" placeholder="Search client or company" value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} />
+        <Input aria-label="Search" placeholder="Search client, company or title" value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} />
         <NativeSelect className="w-full sm:w-44" aria-label="Status" value={stage} onChange={(e) => setStage(e.target.value)}>
           <NativeSelectOption value="">All statuses</NativeSelectOption>
           {STAGES.map((s) => (
@@ -115,6 +115,7 @@ export default function Proposals() {
                       ) : (
                         p.company
                       )}
+                      {p.title && <span className="block font-normal text-muted-foreground">{p.title}</span>}
                       <span className="block font-normal text-muted-foreground sm:hidden">{p.clientName}</span>
                       {p.yourTurn && <span className="block font-normal text-warning">Your turn to review</span>}
                     </TableCell>

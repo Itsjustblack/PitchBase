@@ -98,6 +98,12 @@ describe("clicking Send", () => {
     expect((await record(emailId)).cc).toBeNull();
   });
 
+  it("puts the title in the subject, on one line", async () => {
+    await t.db.proposal.update({ where: { id }, data: { title: "Order\nSync" } });
+    await send();
+    expect((await emails())[0]!.subject).toBe("Proposal for Acme Foods: Order Sync");
+  });
+
   it("writes the client email exactly as the template, with user text escaped", async () => {
     await t.db.proposal.update({ where: { id }, data: { clientName: "Ada <b>& Co", company: "Acme\nFoods" } });
     await send();
@@ -120,7 +126,7 @@ Best regards,
 
 Test salesperson
 
-Pitch Base`);
+PitchBase`);
     expect(email!.html).toContain("<p>Hi Ada &lt;b&gt;&amp; Co,</p>");
     expect(email!.html).toContain(`You can view the proposal here: <a href="${link}">${link}</a>`);
     expect(email!.html).not.toContain("<b>");

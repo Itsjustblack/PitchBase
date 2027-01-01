@@ -1,6 +1,6 @@
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type Anthropic from "@anthropic-ai/sdk";
-import { introText, SECTIONS, type DraftContent, type Piece, type Section } from "@/contracts/draft";
+import { SECTIONS, type DraftContent, type Piece, type Section } from "@/contracts/draft";
 import { lockNew, toTemplate } from "@/contracts/section";
 import { z } from "zod";
 import { log, safeError } from "@/core/logger";
@@ -17,10 +17,10 @@ export type RecordCall = (reply: Anthropic.Message | null, outcome: Outcome) => 
 export class DraftFailure extends Error {}
 
 const words = z.string().trim().min(1);
-const whole = z.object({ needs: words, goals: words, scope: words, approach: words, deliverables: words });
+const whole = z.object({ introduction: words, scope: words, approach: words, deliverables: words });
 const single = z.object({ text: words });
 
-type Parts = Partial<DraftContent>;
+type Parts = Record<Section, string>;
 
 type Answer<T> = { reply: Anthropic.Message; value: T } | { reply: Anthropic.Message | null; outcome: Outcome; problem: string };
 
@@ -72,10 +72,7 @@ function check(input: DraftInput, parts: Parts) {
   const invented = new Set<string>();
   const missing = new Set<string>();
   for (const section of SECTIONS) {
-    const part = parts[section];
-    if (part == null) continue;
-    const text = typeof part === "string" ? part : introText(part);
-    const result = checkNumbers(withoutNames(input, text), allowed, keep[section].map((t) => withoutNames(input, t)));
+    const result = checkNumbers(withoutNames(input, parts[section]), allowed, keep[section].map((t) => withoutNames(input, t)));
     result.invented.forEach((n) => invented.add(n));
     result.missing.forEach((n) => missing.add(n));
     if (result.invented.length || result.missing.length) failed.push(section);
@@ -114,15 +111,17 @@ function numbersNote(invented: string[], missing: string[]) {
 
 /** The whole draft. A section that fails the check twice is null: the form text, or Retry. */
 export async function writeDraft(claude: Claude, input: DraftInput, record: RecordCall) {
-  const judge = (v: z.infer<typeof whole>) => {
-    const parts = { introduction: { needs: v.needs, goals: v.goals }, scope: v.scope, approach: v.approach, deliverables: v.deliverables };
+  const judge = (parts: Parts) => {
     const { failed, invented, missing } = check(input, parts);
     return { result: { parts, failed }, note: numbersNote(invented, missing) };
   };
   const { parts, failed } = (await ask(claude, draftPrompt(input), whole, judge, record)).result;
-  const content: DraftContent = { ...parts };
-  for (const section of failed) content[section] = null;
-  return { content, failed };
+  const wording = Object.fromEntries(SECTIONS.map((section) => [section, failed.includes(section) ? null : parts[section]])) as Record<Section, string | null>;
+  const facts = { ...input.form, ownerName: "" };
+  // Claude writes these two whole, around the form's words; one that failed shows the form text instead.
+  const texts = Object.fromEntries((["introduction", "scope"] as const).flatMap((key) => (wording[key] ? [[key, toTemplate(lockNew([{ text: wording[key] }], facts, key))]] : [])));
+  const content: DraftContent = { introduction: null, scope: null, approach: wording.approach, deliverables: wording.deliverables, texts };
+  return { content, failed, wording };
 }
 
 const MARKER = /\{\{(\d+)\}\}/g;

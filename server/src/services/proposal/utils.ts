@@ -19,7 +19,7 @@ export function toRow(user: Me, p: Saved): ProposalRow {
   const row = { id: p.id, clientName: p.clientName, company: p.company, stage: p.stage };
   if (!canOpenInFull(user, p)) return row;
   const yourTurn = user.role === "admin" && p.stage === "in_review" && !p.archivedAt && currentReviewer(p) === user.id;
-  return { ...row, ...(yourTurn && { yourTurn }), ownerId: p.ownerId, ownerName: p.owner.name, ownerRevoked: p.owner.status === "revoked", updatedAt: p.updatedAt.toISOString() };
+  return { ...row, ...(yourTurn && { yourTurn }), title: p.title, ownerId: p.ownerId, ownerName: p.owner.name, ownerRevoked: p.owner.status === "revoked", updatedAt: p.updatedAt.toISOString() };
 }
 
 export function toFull(user: Me, p: Saved): Proposal {

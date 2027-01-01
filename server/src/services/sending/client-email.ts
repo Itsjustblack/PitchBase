@@ -1,12 +1,12 @@
 import { escapeHtml } from "@/services/notice/notify";
 
-type Details = { clientName: string; company: string; salesperson: string; link: string };
+type Details = { clientName: string; company: string; title: string; salesperson: string; link: string };
 
 // Names are one line each, so they cannot reshape the email.
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** `assets/client-email-template.md`, word for word, as plain text and HTML. */
-export function clientEmail({ clientName, company, salesperson, link }: Details) {
+/** The body of `assets/client-email-template.md`, signed by PitchBase, as plain text and HTML. */
+export function clientEmail({ clientName, company, title, salesperson, link }: Details) {
   const paragraphs = [
     `Hi ${oneLine(clientName)},`,
     "Thanks again for taking the time to speak with us. Based on our conversation, we have put together a customized proposal for your review.",
@@ -16,11 +16,12 @@ export function clientEmail({ clientName, company, salesperson, link }: Details)
     "Looking forward to hearing your thoughts.",
     "Best regards,",
     oneLine(salesperson),
-    "Pitch Base",
+    "PitchBase",
   ];
   const anchor = `<a href="${escapeHtml(link)}">${escapeHtml(link)}</a>`;
   return {
-    subject: `Proposal for ${oneLine(company)}`,
+    // The title tells two proposals for one company apart in the inbox.
+    subject: `Proposal for ${oneLine(company)}${title && `: ${oneLine(title)}`}`,
     text: paragraphs.join("\n\n"),
     html: paragraphs.map((p) => `<p>${escapeHtml(p).replace(escapeHtml(link), anchor)}</p>`).join("\n"),
   };

@@ -10,8 +10,9 @@ export const MAX_QUOTE = 2000;
 /** How long a draft may run before Retry is offered. */
 export const RETRY_AFTER_MS = 2 * 60_000;
 
-/** Only Claude's wording is stored. null means "show the form as typed", so form changes need no Claude call. */
+/** null means "show the form as typed", so form changes need no Claude call. */
 export type DraftContent = {
+  /** Older drafts hold these two here; newer ones hold them whole, in texts. */
   introduction: { needs: string; goals: string } | null;
   scope: string | null;
   /** null: it failed the number check, so offer Retry. */
@@ -25,8 +26,6 @@ export type DraftContent = {
   nextSteps?: string;
 };
 type Around = { lead: string; after: string };
-
-export const introText = ({ needs, goals }: NonNullable<DraftContent["introduction"]>) => `${needs}\n\n${goals}`;
 
 /** Every section of the proposal, in order. */
 export const BLOCK_KEYS = [...SECTIONS, "timeline", "pricing", "next_steps"] as const;
@@ -144,7 +143,7 @@ export function layout(form: Facts, content: DraftContent): Block[] {
       heading: "6. Next Steps",
       lead: "",
       body: content.nextSteps ?? "If you are happy with this proposal, we will send over an agreement to formalize the engagement and start the project. You can reach us with any questions.",
-      after: `Looking forward to working together.\n\nWarm regards,\n\n{{salesperson}}\n\nPitch Base`,
+      after: `Looking forward to working together.\n\nWarm regards,\n\n{{salesperson}}\n\nPitchBase`,
     },
   ];
   return blocks.map((block) => {
@@ -157,5 +156,7 @@ export function layout(form: Facts, content: DraftContent): Block[] {
 export function proposalDocument(form: Facts, content: DraftContent) {
   const fill = (text: string) => piecesText(parseSlots(text, form));
   const blocks = layout(form, content).map((block) => ({ ...block, lead: fill(block.lead), body: fill(block.body), after: fill(block.after) }));
-  return { title: `Proposal for ${form.clientName}`, preparedBy: `Prepared by ${form.ownerName}`, date: `Date: ${longDate(form.callDate)}`, blocks };
+  // With a title of its own, the line under it says who it is for.
+  const named = form.title ? { title: form.title, preparedBy: `Prepared for ${form.clientName} by ${form.ownerName}` } : { title: `Proposal for ${form.clientName}`, preparedBy: `Prepared by ${form.ownerName}` };
+  return { ...named, date: `Date: ${longDate(form.callDate)}`, blocks };
 }
