@@ -53,10 +53,13 @@ export type VersionChange = {
 /** Reply of GET /api/proposals/:id/versions, newest first. */
 export type Version = { number: number; at: string; by: string; comment: string; changes: VersionChange[] };
 
-/** Reply of GET /api/activity, newest first. */
+/** Rows per page the activity log offers. */
+export const ACTIVITY_LIMITS = [10, 20, 50, 100] as const;
+
+/** Reply of GET /api/activity, newest first. total counts every entry that matches, on all pages. */
 export type ActivityPage = {
   entries: { id: string; at: string; by: string; action: string; detail: string; proposal: { id: string; company: string } | null }[];
-  more: boolean;
+  total: number;
 };
 
 /** Sent proposals are locked; a copy is the only way to change one. */
