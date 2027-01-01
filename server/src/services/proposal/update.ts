@@ -1,7 +1,8 @@
 import type { Me } from "@/contracts/account";
-import { introText, SECTION_LABELS, type DraftContent } from "@/contracts/draft";
+import { BLOCK_LABELS, piecesText, type DraftContent } from "@/contracts/draft";
 import { FORM_FIELDS, type VersionChange } from "@/contracts/edit";
 import { proposalSchema, type ProposalForm } from "@/contracts/proposal";
+import { sectionPieces } from "@/contracts/section";
 import type { Db } from "@/core/db";
 import { read } from "@/core/errors";
 import { findProposal } from "@/repository/proposal";
@@ -28,11 +29,10 @@ export async function updateProposal(db: Db, user: Me, id: unknown, body: unknow
   const content = row?.content as DraftContent | null | undefined;
   let draft;
   if (content) {
-    const stale = outdated(content, before, changed);
+    const stale = outdated(content, before, after, changed);
     for (const section of stale.dropped) {
-      const old = content[section]!;
-      const oldText = typeof old === "string" ? old : introText(old);
-      changes.push({ section: SECTION_LABELS[section], by: "form", before: oldText, after: "Shows the form text" });
+      const oldText = piecesText(sectionPieces({ ...before, ownerName: proposal.owner.name }, content, section));
+      changes.push({ section: BLOCK_LABELS[section], by: "form", before: oldText, after: ["introduction", "scope", "deliverables"].includes(section) ? "Shows the form text" : "Back to the standard wording" });
     }
     draft = { content: stale.content, ...(stale.checkApproach && { checkApproach: true }) };
   }

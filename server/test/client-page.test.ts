@@ -6,6 +6,7 @@ import { type Stage } from "@/contracts/proposal";
 import { clientLink } from "@/services/client-link/utils";
 import { sendProblem } from "@/services/review/send-problem";
 import { CLIENT_URL, testApp } from "./app";
+import { handText } from "./sections";
 
 type TestApp = Awaited<ReturnType<typeof testApp>>;
 type User = Awaited<ReturnType<TestApp["addUser"]>>;
@@ -142,7 +143,7 @@ describe("the public proposal page", () => {
     const code = await codeOf();
     await at("failed");
     const version = (await t.db.proposal.findUniqueOrThrow({ where: { id } })).version;
-    const edit = await request(t.app).put(`/api/proposals/${id}/draft/text`).set(owner.header).send({ version, sections: { scope: "We connect all 3 shops." } });
+    const edit = await request(t.app).put(`/api/proposals/${id}/draft/text`).set(owner.header).send({ version, ...(await handText(t.db, id, "scope", "We connect all your shops.")) });
     expect(edit.status).toBe(204);
     expect((await open(code)).status).toBe(404);
     await at("sending");

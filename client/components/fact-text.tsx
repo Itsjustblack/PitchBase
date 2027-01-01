@@ -1,17 +1,19 @@
 import { Fragment } from "react";
-import { markFacts, type Fact } from "@/lib/facts";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { Piece } from "@/lib/contracts/draft";
 
-type Props = { text: string; facts: Fact[]; sources?: Fact[]; worded?: string };
+export const LOCKED = "bg-foreground/[0.06] underline decoration-muted-foreground decoration-dotted underline-offset-4";
 
-/** Marks the words that came from the form, so a reader can tell wording from fact at a glance. */
-export function FactText({ text, facts, sources, worded }: Props) {
-  return markFacts(text, facts, sources, worded).map((part, i) =>
-    typeof part === "string" ? (
-      <Fragment key={i}>{part}</Fragment>
+/** A section's words, with the ones from the form underlined; hovering one names its field. */
+export function FactText({ pieces }: { pieces: Piece[] }) {
+  return pieces.map((piece, i) =>
+    piece.from ? (
+      <Tooltip key={i}>
+        <TooltipTrigger render={<span data-locked className={LOCKED} />}>{piece.text}</TooltipTrigger>
+        <TooltipContent>From your form: {piece.from}</TooltipContent>
+      </Tooltip>
     ) : (
-      <span key={i} title={`From the form: ${part.label}`} className="bg-foreground/[0.06] underline decoration-muted-foreground decoration-dotted underline-offset-4">
-        {part.value}
-      </span>
+      <Fragment key={i}>{piece.text}</Fragment>
     ),
   );
 }
