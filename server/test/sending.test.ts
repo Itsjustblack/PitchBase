@@ -261,12 +261,12 @@ describe("the worker", () => {
     expect(callsFor(emailId)).toHaveLength(1);
   });
 
-  it("retries a refusal 5 times after 2, 4, 8, 16 and 32 s, then Send failed", async () => {
+  it("retries a refusal 3 times after 2, 4 and 8 s, then Send failed", async () => {
     resend(REFUSED);
     const emailId = await clicked();
-    expect(RETRY_WAITS_MS).toEqual([2000, 4000, 8000, 16000, 32000]);
-    expect(await runToEnd(emailId)).toEqual([2000, 4000, 8000, 16000, 32000]);
-    expect(callsFor(emailId)).toHaveLength(6);
+    expect(RETRY_WAITS_MS).toEqual([2000, 4000, 8000]);
+    expect(await runToEnd(emailId)).toEqual([2000, 4000, 8000]);
+    expect(callsFor(emailId)).toHaveLength(4);
     expect(new Set(callsFor(emailId).map((call) => JSON.stringify(call))).size).toBe(1);
     expect(await stage()).toBe("failed");
     expect((await state()).latest).toMatchObject({ status: "failed", reason: expect.stringMatching(/too busy/i) });
@@ -329,8 +329,8 @@ describe("the worker", () => {
   ])("ends in Send unconfirmed after %s, never Send failed", async (_why, answer) => {
     resend(answer);
     const emailId = await clicked();
-    expect(await runToEnd(emailId, 20)).toHaveLength(5);
-    expect(callsFor(emailId)).toHaveLength(6);
+    expect(await runToEnd(emailId, 20)).toHaveLength(3);
+    expect(callsFor(emailId)).toHaveLength(4);
     expect(await stage()).toBe("failed");
     expect(await bells(owner)).toHaveLength(1);
     expect(await bells(admin)).toHaveLength(1);
@@ -347,7 +347,7 @@ describe("the worker", () => {
     id = await approvedProposal();
     const second = await clicked();
     await runToEnd(second);
-    expect(callsFor(second)).toHaveLength(6);
+    expect(callsFor(second)).toHaveLength(4);
     expect(await stage()).toBe("failed");
   });
 
@@ -381,8 +381,8 @@ describe("the worker", () => {
   it("redoes a try cut off by a crash with the same key, without starting the count again", async () => {
     resend(REFUSED);
     const emailId = await clicked();
-    await change(emailId, { tries: 3, refused: 2, firstTryAt: ago(HOUR), lockedUntil: ago(1000) });
-    expect(await runToEnd(emailId)).toEqual([16000, 32000]);
+    await change(emailId, { tries: 1, refused: 0, firstTryAt: ago(HOUR), lockedUntil: ago(1000) });
+    expect(await runToEnd(emailId)).toEqual([4000, 8000]);
     expect(callsFor(emailId)).toHaveLength(3);
     // The cut-off try got no answer.
     expect(await stage()).toBe("failed");
@@ -454,7 +454,7 @@ describe("settling from outside", () => {
 describe("the queue and the sweep", () => {
   const live = () => ({ ...t.deps, queues: testQueues() });
   const until = (check: () => Promise<unknown>) => expect.poll(check, { timeout: 10_000, interval: 25 }).toBeTruthy();
-  const fast = { waitsMs: [10, 10, 10, 10, 10] };
+  const fast = { waitsMs: [10, 10, 10] };
 
   it("sends a job that was lost, once, even with two workers", async () => {
     const emailId = await clicked();
@@ -469,7 +469,7 @@ describe("the queue and the sweep", () => {
     expect(callsFor(emailId)).toHaveLength(1);
   });
 
-  it("waits between tries on the real queue and stops at 6", async () => {
+  it("waits between tries on the real queue and stops at 4", async () => {
     resend(REFUSED);
     const emailId = await clicked();
     const deps = live();
@@ -477,7 +477,7 @@ describe("the queue and the sweep", () => {
     await until(async () => (await record(emailId)).status === "failed");
     stop();
     await deps.queues.close();
-    expect(callsFor(emailId)).toHaveLength(6);
+    expect(callsFor(emailId)).toHaveLength(4);
   });
 
   it("is not blocked by a failed job that holds the same name", async () => {
