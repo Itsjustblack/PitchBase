@@ -13,6 +13,7 @@ export const DraftMessages = {
   NOT_SAVED: "Claude wrote the text but it could not be saved. Retry in 2 minutes.",
   DRAFTING_FAILED: "Drafting failed.",
   CLAUDE_UNREACHABLE: "Claude could not be reached.",
+  CLAUDE_KEY_REFUSED: "Claude did not accept our key. Retrying will not help. Ask an admin to check it.",
   CLAUDE_DECLINED: "Claude declined to write this.",
   REPLY_CUT_OFF: "Claude's reply was cut off.",
   REPLY_UNREADABLE: "Claude's reply could not be read.",

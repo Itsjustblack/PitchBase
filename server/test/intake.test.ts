@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mergeFound, NOTE_FIELDS, type NoteValues } from "@/contracts/intake";
+import Anthropic from "@anthropic-ai/sdk";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanUp } from "@/services/material/clean-up";
@@ -215,6 +216,14 @@ describe("reading the notes", () => {
     expect(res.body.error).toContain("could not be reached");
     t.claude.reply = () => found({ company: "Acme Foods" });
     expect((await read()).body.found).toEqual({ company: "Acme Foods" });
+  });
+
+  it("does not say to try again when Claude refuses the key", async () => {
+    await paste("Acme Foods called.");
+    t.claude.reply = () => Promise.reject(Anthropic.APIError.generate(401, undefined, "bad key", new Headers()));
+    const res = await read();
+    expect(res.status).toBe(502);
+    expect(res.body.error).toBe("Claude did not accept our key. Retrying will not help. Ask an admin to check it. You can fill in the form yourself.");
   });
 
   it("lets the salesperson create by hand after a failed read", async () => {

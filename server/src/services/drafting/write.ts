@@ -1,5 +1,5 @@
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import type Anthropic from "@anthropic-ai/sdk";
+import Anthropic from "@anthropic-ai/sdk";
 import { introText, SECTIONS, type DraftContent, type Piece, type Section } from "@/contracts/draft";
 import { lockNew, toTemplate } from "@/contracts/section";
 import { z } from "zod";
@@ -39,8 +39,9 @@ export async function call<T>(claude: Claude, purpose: Purpose, system: string, 
   try {
     reply = await claude(request);
   } catch (error) {
-    log.warn({ error: safeError(error) }, "claude call failed");
-    return { reply: null, outcome: "error", problem: DraftMessages.CLAUDE_UNREACHABLE };
+    const keyRefused = error instanceof Anthropic.APIError && (error.status === 401 || error.status === 403);
+    log.error({ error: safeError(error) }, keyRefused ? "claude refused the key" : "claude call failed");
+    return { reply: null, outcome: "error", problem: keyRefused ? DraftMessages.CLAUDE_KEY_REFUSED : DraftMessages.CLAUDE_UNREACHABLE };
   }
   if (reply.stop_reason === "refusal") return { reply, outcome: "refused", problem: DraftMessages.CLAUDE_DECLINED };
   if (reply.stop_reason === "max_tokens") return { reply, outcome: "cut_off", problem: DraftMessages.REPLY_CUT_OFF };

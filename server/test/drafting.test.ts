@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import Anthropic from "@anthropic-ai/sdk";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { testApp } from "./app";
@@ -212,9 +213,13 @@ describe("the number check", () => {
   });
 });
 
+const refusedKey = (status: number) => Anthropic.APIError.generate(status, { error: { message: "invalid x-api-key" } }, undefined, new Headers());
+
 describe("a draft that fails", () => {
   it.each([
     ["the call fails", () => { t.claude.reply = () => { throw new Error("down"); }; }, "error", "could not be reached", 0],
+    ["the key is refused", () => { t.claude.reply = () => { throw refusedKey(401); }; }, "error", "Retrying will not help", 0],
+    ["the key is not allowed", () => { t.claude.reply = () => { throw refusedKey(403); }; }, "error", "Retrying will not help", 0],
     ["Claude refuses", () => { t.claude.stopReason = "refusal"; }, "refused", "declined", 0.022],
     ["the reply is cut off", () => { t.claude.stopReason = "max_tokens"; }, "cut_off", "cut off", 0.022],
     ["the reply is junk", () => { t.claude.reply = () => "not json"; }, "unreadable", "could not be read", 0.022],
