@@ -390,6 +390,7 @@ describe("changing the form", () => {
 
   it("checks the values as the new form does, and only the owner may change them", async () => {
     expect((await save({ timeline: "soon" })).status).toBe(400);
+    expect((await save({ price: "-500" })).status).toBe(400);
     for (const role of ["salesperson", "admin"] as const) {
       expect((await put(`/proposals/${id}`, { ...form, version: 2, price: "$1" }, await t.addUser(role))).status).toBe(403);
     }

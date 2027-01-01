@@ -20,6 +20,9 @@ const PLACEHOLDERS = /\bt\s*\.?\s*b\s*\.?\s*d\b|\bn\s*\/\s*a\b|\bn\.\s*a\b|\bunk
 const isPlaceholder = (value: string) => !hasText(value.replace(PLACEHOLDERS, ""));
 const wordCount = (value: string) => value.split(/\s+/).filter(hasText).length;
 const hasDigit = (value: string) => /\d/.test(value);
+// "-500", "$-500" and "(500)" are below zero; the dash in "$5,000 - $8,000" is a range.
+const isNegative = (value: string) => /^(?:US\$|USD|\$)?\s*(?:[-−–]|\(\s*\$?\d)/i.test(value);
+const aboveZero = (value: string) => /[1-9]/.test(value) && !isNegative(value);
 const hasTimeUnit = (value: string) => /(?<![a-z])(hour|hr|day|week|wk|fortnight|month|mo|quarter|year|yr)s?(?![a-z])/i.test(value);
 const otherCurrency = /[€£¥₦₵₹]|\b(ngn|naira|eur|euros?|gbp|pounds?|cad|aud|kes|ghs|zar)\b/i;
 
@@ -71,10 +74,12 @@ export const proposalSchema = z.object({
   timeline: required(200).refine((v) => hasDigit(v) && hasTimeUnit(v), "Give a number and a time unit, such as 6 weeks"),
   price: required(200)
     .refine(hasDigit, "Give the price as a number, in USD")
+    .refine((v) => !hasDigit(v) || aboveZero(v), "Give a price above 0")
     .refine((v) => !otherCurrency.test(v), "Prices are in USD only"),
   budgetUsd: optional(100)
     .unwrap()
     .refine((v) => !v || (hasDigit(v) && !otherCurrency.test(v)), "Give the budget as a number in USD, or leave it blank")
+    .refine((v) => !hasDigit(v) || aboveZero(v), "Give a budget above 0, or leave it blank")
     .default(""),
 });
 export type ProposalForm = z.infer<typeof proposalSchema>;
