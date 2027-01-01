@@ -72,6 +72,8 @@ type SectionProps = {
   items?: MaterialItem[];
   error: Error | null;
   canEdit: boolean;
+  /** Locks editing for a while without unmounting the boxes, which would lose their text. */
+  disabled?: boolean;
   canDownload?: boolean;
   onChange: () => Promise<void>;
   /** One kind only, for a form step that asks for just that one. */
@@ -82,7 +84,7 @@ type SectionProps = {
 };
 
 /** One block per kind, so what Claude takes as fact and what it only copies in style never blur. */
-export function MaterialSections({ path, items, error, canEdit, canDownload, onChange, only, onReadable, ref }: SectionProps) {
+export function MaterialSections({ path, items, error, canEdit, disabled, canDownload, onChange, only, onReadable, ref }: SectionProps) {
   const boxes = useRef<Record<string, MaterialInputHandle | null>>({});
   // Each box hides the item it just saved, so the text is not shown twice.
   const [owned, setOwned] = useState<Record<string, string | null>>({});
@@ -114,13 +116,14 @@ export function MaterialSections({ path, items, error, canEdit, canDownload, onC
               {!only && <h3 className="label-mono">{title}</h3>}
               <p className="text-sm text-muted-foreground">{about}</p>
             </div>
-            <MaterialList path={path} items={ofKind(items, kind, hidden)} canEdit={canEdit} canDownload={canDownload} onChange={onChange} />
+            <MaterialList path={path} items={ofKind(items, kind, hidden)} canEdit={canEdit} disabled={disabled} canDownload={canDownload} onChange={onChange} />
             {canEdit && (
               <MaterialInput
                 ref={(box) => void (boxes.current[kind] = box)}
                 kind={kind}
                 path={path}
                 placeholder={placeholder}
+                disabled={disabled}
                 onOwn={(id) => setOwned((was) => ({ ...was, [kind]: id }))}
                 onTyped={typedCallback(kind)}
                 onChange={onChange}
@@ -142,12 +145,13 @@ type ListProps = {
   path: string;
   items?: MaterialItem[];
   canEdit: boolean;
+  disabled?: boolean;
   canDownload?: boolean;
   onChange: () => Promise<void>;
 };
 
 /** What has been added, with Remove and Download. */
-export function MaterialList({ path, items, canEdit, canDownload, onChange }: ListProps) {
+export function MaterialList({ path, items, canEdit, disabled, canDownload, onChange }: ListProps) {
   const [removing, setRemoving] = useState<MaterialItem | null>(null);
   const [editing, setEditing] = useState<MaterialItem | null>(null);
   const remove = useMutation({ mutationFn: (id: string) => api(`${path}/${id}`, { method: "DELETE" }), onSettled: onChange });
@@ -175,13 +179,13 @@ export function MaterialList({ path, items, canEdit, canDownload, onChange }: Li
                 </Button>
               )}
               {canEdit && !item.isFile && item.status === "ready" && (
-                <Button variant="ghost" size="icon-sm" aria-label={`Edit ${item.name}`} onClick={() => setEditing(item)}>
+                <Button variant="ghost" size="icon-sm" aria-label={`Edit ${item.name}`} disabled={disabled} onClick={() => setEditing(item)}>
                   <Pencil />
                 </Button>
               )}
               {/* Offered while uploading too, so an upload that stopped half-way can be cleared rather than waited out. */}
               {canEdit && (
-                <Button variant="ghost" size="icon-sm" aria-label={`Remove ${item.name}`} disabled={remove.isPending} onClick={() => setRemoving(item)}>
+                <Button variant="ghost" size="icon-sm" aria-label={`Remove ${item.name}`} disabled={disabled || remove.isPending} onClick={() => setRemoving(item)}>
                   <Trash2 />
                 </Button>
               )}

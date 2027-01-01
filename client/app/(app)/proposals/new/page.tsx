@@ -87,9 +87,8 @@ function Steps() {
   const items = material.data?.items;
 
   const unfinished = !saved && (isDirty || !!items?.length);
-  // What Next checks on each step, for the browser's Forward button.
-  const passes = async (from: number) => {
-    // A box that could not save keeps the step open: moving on would read notes the server never stored.
+  // A box that could not save keeps the step open, so its text is never dropped.
+  const flush = async (from: number) => {
     try {
       if (from === 0) await notes.current?.flush();
       if (from === 2) await extra.current?.flush();
@@ -97,10 +96,15 @@ function Steps() {
       toast.error(`Your notes were not saved, so this step stays open. ${(error as Error).message}`);
       return false;
     }
+    return true;
+  };
+  // What Next checks on each step, for the browser's Forward button.
+  const passes = async (from: number) => {
+    if (!(await flush(from))) return false;
     const fields = FIELDS_OF[from]!;
     return fields.length ? trigger([...fields]) : true;
   };
-  const { step, next, back, leaving, leave } = useStepHistory(formKey, unfinished, passes);
+  const { step, next, back, leaving, leave } = useStepHistory(formKey, unfinished, passes, flush);
   useLeaveWarning(unfinished, leaving);
   useLinkWarning(unfinished, leave.ask);
 
@@ -209,7 +213,8 @@ function Steps() {
                       path={`${base}/material`}
                       items={items}
                       error={material.error}
-                      canEdit={!reading}
+                      canEdit
+                      disabled={reading}
                       onChange={refresh}
                       onReadable={setNotesReadable}
                     />
@@ -365,11 +370,12 @@ function Overview({ values, items, onEdit }: { values: NoteValues; items: Materi
 type Leave = { pending: null | (() => void); confirm: () => void; cancel: () => void; ask: (go: () => void) => void };
 
 /** One history entry per step, so Back and Forward keep the form; step -1 lets Back on step 1 ask first. */
-function useStepHistory(formKey: string, unfinished: boolean, passes: (step: number) => Promise<boolean>) {
+function useStepHistory(formKey: string, unfinished: boolean, passes: (step: number) => Promise<boolean>, flush: (step: number) => Promise<boolean>) {
   const [step, setStep] = useState(0);
   const [pending, setPending] = useState<null | (() => void)>(null);
   const armed = useRef(false);
   const leaving = useRef(false);
+  const flushing = useRef(false);
   const entry = useCallback((at: number) => ({ formKey, step: at }), [formKey]);
   const arm = useCallback(() => {
     if (armed.current) return;
@@ -406,8 +412,20 @@ function useStepHistory(formKey: string, unfinished: boolean, passes: (step: num
   useEffect(() => {
     onPop.current = async (event) => {
       if (window.location.pathname !== "/proposals/new") return;
+      // A press during a save only moves history; the save reads where it ended up.
+      if (flushing.current) return;
       // An entry from before a reload has another key, and counts as below step 1.
-      const target: number = event.state?.formKey === formKey ? event.state.step : -1;
+      const stepOf = (state: { formKey?: string; step: number } | null): number => (state?.formKey === formKey ? state.step : -1);
+      let target = stepOf(event.state);
+      if (target >= 0 && target < step) {
+        flushing.current = true;
+        const ok = await flush(step);
+        flushing.current = false;
+        if (window.location.pathname !== "/proposals/new") return;
+        target = stepOf(window.history.state);
+        // go(0) would reload the page and lose the form.
+        if (!ok) return target === step ? undefined : window.history.go(step - target);
+      }
       if (target < 0) {
         if (!leaving.current && unfinished) {
           // The dialog cannot answer during the event, so the step is put back and the question asked after.
