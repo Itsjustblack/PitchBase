@@ -1,6 +1,6 @@
 "use client";
 
-import { ActivityPage } from "@/lib/contracts/edit";
+import { ACTIVITY_LIMITS, type ActivityPage } from "@/lib/contracts/edit";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { useMe } from "@/lib/me";
 import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
+import { TablePagination } from "@/components/table-pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
@@ -31,6 +31,7 @@ export default function Activity() {
   const me = useMe();
   const admin = me.role === "admin";
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState<number>(20);
   // One box, and a dropdown saying what it searches.
   const [field, setField] = useState<Field>("email");
   const [term, setTerm] = useState("");
@@ -42,7 +43,7 @@ export default function Activity() {
   const chosen = FIELDS.find((f) => f.value === field)!;
   const usable = field === "email" ? !!asked : UUID.test(asked);
   // A salesperson only ever sees their own work, so narrowing it further is an admin tool.
-  const params = new URLSearchParams({ page: String(page), ...(admin && usable && { [field]: asked }) });
+  const params = new URLSearchParams({ page: String(page), limit: String(limit), ...(admin && usable && { [field]: asked }) });
   const log = useQuery({ queryKey: ["activity", params.toString()], queryFn: () => api<ActivityPage>(`/api/activity?${params}`), placeholderData: keepPreviousData });
   const updating = log.isFetching || term.trim() !== asked;
   const narrow = (change: () => void) => {
@@ -136,16 +137,19 @@ export default function Activity() {
           </Table>
         </div>
       )}
-      {(page > 1 || log.data?.more) && (
-        <div className="flex items-center gap-2">
-          <Button variant="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>
-            Newer
-          </Button>
-          <span className="text-sm text-muted-foreground">Page {page}</span>
-          <Button variant="outline" disabled={!log.data?.more || log.isPlaceholderData} onClick={() => setPage(page + 1)}>
-            Older
-          </Button>
-        </div>
+      {!!log.data && log.data.total > ACTIVITY_LIMITS[0] && (
+        <TablePagination
+          page={page}
+          limit={limit}
+          limits={ACTIVITY_LIMITS}
+          total={log.data.total}
+          onPage={(next) => {
+            setPage(next);
+            // The numbers sit at the bottom, and the new page is read from its top.
+            window.scrollTo({ top: 0 });
+          }}
+          onLimit={(next) => narrow(() => setLimit(next))}
+        />
       )}
     </>
   );

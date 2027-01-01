@@ -441,15 +441,19 @@ describe("the activity log", () => {
   });
 
   it("is paged, newest first", async () => {
+    const other = await t.addUser("salesperson");
     const entry = (i: number) => ({ actorId: seller.id, action: "text_edited", proposalId: id, detail: `${i}`, at: new Date(Date.now() + i * 1000) });
     await t.db.activityEntry.createMany({ data: Array.from({ length: 60 }, (_, i) => entry(i + 1)) });
     const first = (await log(seller)).body;
-    expect(first.entries).toHaveLength(50);
+    expect(first.entries).toHaveLength(20);
     expect(first.entries[0].detail).toBe("60");
-    expect(first.more).toBe(true);
-    const second = (await log(seller, "?page=2")).body;
-    expect(second.entries).toHaveLength(11);
-    expect(second.more).toBe(false);
+    expect(first.total).toBe(61);
+    const last = (await log(seller, "?page=2&limit=50")).body;
+    expect(last.entries).toHaveLength(11);
+    expect(last.total).toBe(61);
+    // The total never counts what this person may not see.
+    expect((await log(other)).body.total).toBe(0);
+    for (const limit of ["7", "1000", "abc"]) expect((await log(seller, `?limit=${limit}`)).status).toBe(400);
     expect((await log(seller, "?page=0")).status).toBe(400);
   });
 
