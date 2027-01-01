@@ -38,7 +38,7 @@ export function PublicProposal() {
 
   return (
     <div className="flex flex-1 flex-col bg-muted/40 text-base print:bg-transparent">
-      <main className="mx-auto grid w-full max-w-3xl content-start gap-4 p-4 sm:py-8 print:max-w-none print:p-0">
+      <main className="mx-auto grid w-full max-w-3xl content-start gap-6 p-4 sm:py-10 print:max-w-none print:p-0">
         <header className="flex items-center justify-between gap-3">
           <p className="flex items-center gap-2.5 font-semibold">
             <span className="flex size-8 items-center justify-center border border-current font-mono text-sm">P</span>
@@ -51,7 +51,7 @@ export function PublicProposal() {
           )}
         </header>
         <Card className="text-base print:overflow-visible print:py-0 print:ring-0">
-          <CardContent className="sm:px-8 sm:py-4 print:p-0">
+          <CardContent className="sm:px-12 sm:py-8 print:p-0">
             {gone ? (
               <p>This proposal is not available.</p>
             ) : doc ? (
