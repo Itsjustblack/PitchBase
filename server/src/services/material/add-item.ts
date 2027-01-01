@@ -14,11 +14,13 @@ export async function addItem(tx: Prisma.TransactionClient, user: Me, target: Ta
   if (first) return { saved: first, isNew: false };
   // A file being read still holds its place among the five; a failed one does not, since it will be removed.
   const held: Prisma.MaterialWhereInput = { ...target.where, status: { in: ["uploading", "reading", "ready"] } };
-  if (item.fileType && (await tx.material.count({ where: { ...held, fileType: { not: null } } })) >= MAX_FILES) {
+  // Counting fileType skips pasted text, which has none.
+  const { _count, _sum } = await tx.material.aggregate({ where: held, _count: { fileType: true }, _sum: { chars: true } });
+  if (item.fileType && _count.fileType >= MAX_FILES) {
     throw new HttpError(400, MaterialMessages.tooManyFiles(MAX_FILES));
   }
   const chars = item.text.length;
-  const left = Math.max(0, CHAR_LIMIT - ((await tx.material.aggregate({ where: held, _sum: { chars: true } }))._sum.chars ?? 0));
+  const left = Math.max(0, CHAR_LIMIT - (_sum.chars ?? 0));
   if (chars > left) {
     const n = (value: number) => value.toLocaleString("en-US");
     const what = item.fileType ? `"${item.name}"` : "This text";

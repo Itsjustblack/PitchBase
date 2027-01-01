@@ -289,6 +289,18 @@ describe("unfinished uploads", () => {
     expect(await list()).toHaveLength(1);
     expect(t.files.stored.size).toBe(1);
   });
+
+  it("is not marked again by the page's own checks until the mark is five minutes old", async () => {
+    await paste("Acme Foods called.");
+    const mark = async (minutes: number) => {
+      const touchedAt = new Date(Date.now() - minutes * 60_000);
+      await t.db.intakeForm.updateMany({ data: { touchedAt } });
+      await list();
+      return (await t.db.intakeForm.findFirstOrThrow()).touchedAt.getTime() - touchedAt.getTime();
+    };
+    expect(await mark(4)).toBe(0);
+    expect(await mark(6)).toBeGreaterThan(0);
+  });
 });
 
 describe("Create", () => {
