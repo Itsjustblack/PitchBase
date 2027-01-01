@@ -1,13 +1,13 @@
 "use client";
 
 import { MAX_INSTRUCTION, MAX_QUOTE, proposalDocument, SECTION_LABELS, SECTIONS, type Block, type Draft, type DraftContent, type Section } from "@/lib/contracts/draft";
-import { EDITABLE_STAGES, MAX_COMMENT, MAX_TEXT, type Sections } from "@/lib/contracts/edit";
+import { EDITABLE_STAGES, MAX_TEXT, type Sections } from "@/lib/contracts/edit";
 import { materialProblem, type MaterialItem } from "@/lib/contracts/material";
 import { formatUsd, longDate, type Proposal } from "@/lib/contracts/proposal";
 import { type Review } from "@/lib/contracts/review";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info, Pencil, Sparkles, WandSparkles } from "lucide-react";
-import { useRef, useState, useEffect } from "react";
+import { useCallback, useRef, useState, useEffect } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FactText } from "@/components/fact-text";
 import { FormError } from "@/components/form-error";
@@ -25,6 +25,7 @@ import { useMe } from "@/lib/me";
 type Run = { section: Section | null; instruction?: string; quote?: string };
 type Key = Block["key"];
 type Values = Record<string, string>;
+type Picked = { key: Section; quote: string; rect: PageRect; range: Range };
 
 const isSection = (key: Key): key is Section => (SECTIONS as readonly string[]).includes(key);
 const show = (value: DraftContent[Section]) => (value === null ? "" : typeof value === "string" ? value : `${value.needs}\n\nThis solution will help ${value.goals}`);
@@ -33,6 +34,8 @@ const show = (value: DraftContent[Section]) => (value === null ? "" : typeof val
 const CONTEXT = 90;
 const tail = (text: string) => (text.length > CONTEXT ? `...${text.slice(-CONTEXT)}` : text);
 const head = (text: string) => (text.length > CONTEXT ? `${text.slice(0, CONTEXT)}...` : text);
+
+const atWordEdge = (text: string, i: number) => i === 0 || i === text.length || /\s/.test(text[i - 1]!) || /\s/.test(text[i]!);
 
 /** The one span that changed, with the words either side of it. Falls back to the whole text when nothing matches. */
 function diffSpan(before: string, after: string) {
@@ -44,6 +47,12 @@ function diffSpan(before: string, after: string) {
   while (beforeEnd > start && afterEnd > start && before[beforeEnd - 1] === after[afterEnd - 1]) {
     beforeEnd--;
     afterEnd--;
+  }
+  // Widen to whole words, so the change never starts or ends partway through one.
+  while (start > 0 && !(atWordEdge(before, start) && atWordEdge(after, start))) start--;
+  while (beforeEnd < before.length && !(atWordEdge(before, beforeEnd) && atWordEdge(after, afterEnd))) {
+    beforeEnd++;
+    afterEnd++;
   }
   const changedBefore = before.slice(start, beforeEnd);
   const changedAfter = after.slice(start, afterEnd);
@@ -140,6 +149,60 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
     : me.role === "salesperson" && proposal.ownerId === me.id && EDITABLE_STAGES.includes(proposal.stage);
   const canEdit = !proposal.archived && mine;
   const [reopening, setReopening] = useState<Run | null>(null);
+  // One popup for the whole document. Captured at selection time, so opening its input can't collapse it.
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const closePicked = useCallback(() => setPicked(null), []);
+  const article = useRef<HTMLElement>(null);
+
+  // Paints the captured range so the highlight survives focus moving to the popup's input, which collapses the live selection.
+  useEffect(() => {
+    if (!picked || typeof CSS === "undefined" || !CSS.highlights) return;
+    CSS.highlights.set("rewrite-target", new Highlight(picked.range));
+    return () => void CSS.highlights.delete("rewrite-target");
+  }, [picked]);
+
+  // A drag can start or end anywhere on the page, so both ends are heard on the document.
+  useEffect(() => {
+    // A press on the popup or a button must not re-read the words still selected behind it.
+    let ignore = false;
+    // Only text marked data-rewrite may be rewritten: the rest is wording the draft does not contain.
+    const readSelection = () => {
+      const selection = window.getSelection();
+      const selected = selection?.rangeCount ? selection.getRangeAt(0) : null;
+      for (const element of article.current?.querySelectorAll<HTMLElement>("[data-rewrite]") ?? []) {
+        if (!selected?.intersectsNode(element)) continue;
+        const range = selected.cloneRange();
+        if (!element.contains(range.startContainer)) range.setStart(element, 0);
+        if (!element.contains(range.endContainer)) range.setEnd(element, element.childNodes.length);
+        const quote = range.toString().trim();
+        if (quote.length <= 3) continue;
+        if (quote.length > MAX_QUOTE) break;
+        // Held in page coordinates, so the popup keeps following the words when the page scrolls.
+        const box = range.getBoundingClientRect();
+        const rect = { top: box.top + window.scrollY, left: box.left + window.scrollX, width: box.width, height: box.height };
+        return setPicked({ key: element.dataset.rewrite as Section, quote, rect, range });
+      }
+      setPicked(null);
+    };
+    const within = (event: MouseEvent, selector: string) => event.target instanceof Element && !!event.target.closest(selector);
+    const down = (event: MouseEvent) => {
+      if (event.button !== 0) return;
+      const inPopup = within(event, "[data-rewrite-popup]");
+      ignore = inPopup || within(event, "button");
+      // Closed at once, so it is out of the way of the new drag.
+      if (!inPopup) setPicked(null);
+    };
+    const up = (event: MouseEvent) => {
+      if (event.button !== 0 || ignore || within(event, "[data-rewrite-popup], input, textarea, select")) return;
+      setTimeout(readSelection);
+    };
+    document.addEventListener("mousedown", down, true);
+    document.addEventListener("mouseup", up, true);
+    return () => {
+      document.removeEventListener("mousedown", down, true);
+      document.removeEventListener("mouseup", up, true);
+    };
+  }, []);
 
   const material = useQuery({
     queryKey: ["proposals", "material", proposal.id],
@@ -222,7 +285,7 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
         )}
 
         {doc && (
-          <article className="proposal-doc grid gap-2 font-mono leading-relaxed">
+          <article ref={article} className="proposal-doc grid gap-2 font-mono leading-relaxed">
             <div className="flex items-start gap-2.5 border border-border bg-muted/60 px-4 py-3">
               <Info className="mt-0.5 size-4 shrink-0" />
               <p className="text-sm">
@@ -258,6 +321,8 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
                 onRegenerate={start}
                 onDecide={decide.mutate}
                 deciding={decide.isPending}
+                picked={picked?.key === block.key ? picked : null}
+                onClosePicked={closePicked}
               />
             ))}
           </article>
@@ -288,64 +353,39 @@ type BlockProps = {
   onRegenerate: (run: Run) => void;
   onDecide: (body: { action: "keep" | "discard" | "approach-checked"; key?: string; version?: number }) => void;
   deciding: boolean;
+  picked: Picked | null;
+  onClosePicked: () => void;
 };
 
 /** One section: read it, reword it, or send part of it back to Claude. */
-function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked, version, onRegenerate, onDecide, deciding }: BlockProps) {
+function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked, version, onRegenerate, onDecide, deciding, picked, onClosePicked }: BlockProps) {
   const { key } = block;
   const section = isSection(key) ? key : null;
   const waiting = draft.suggestion && draft.suggestion.section === section ? draft.suggestion : null;
   const noApproach = key === "approach" && !block.body;
   const [editing, setEditing] = useState(false);
   const [asking, setAsking] = useState<{ quote: string; instruction: string } | null>(null);
-  // Captured at selection time and never re-read from the DOM, so opening the toolbar's input can't collapse it.
-  const [picked, setPicked] = useState<{ quote: string; rect: PageRect; range: Range } | null>(null);
   // The section's text just before the current rewrite was sent, kept so Keep/Discard can show old vs new.
   const [baseline, setBaseline] = useState<string | null>(null);
-  const body = useRef<HTMLDivElement>(null);
-  // Only this paragraph holds words the server can find and splice: the rest is boilerplate it never stored.
-  const rewritable = useRef<HTMLParagraphElement>(null);
   // Claude's own wording for this section. Null means the text on screen is the form's, which is not in the draft to splice into.
   const claudeWrote = section ? draft.content?.[section] != null : false;
 
   // Claude's part of the closing paragraph is the goals; the rest is our own wording.
   const goals = key === "introduction" ? draft.content?.introduction?.goals.trimEnd() : undefined;
 
-  // Paints the captured range so the highlight survives focus moving to the toolbar's input, which collapses the live selection.
-  // Only one section's toolbar is ever open at a time (opening another closes the first), so one shared name is safe.
+  const goalsAt = goals ? block.after.lastIndexOf(goals) : -1;
+  // Set only while this section's words may be rewritten: it marks the text a selection is read from.
+  const rewrite = section && claudeWrote && canEdit && !blocked && !waiting && !asking && !editing ? section : undefined;
+  const stale = !!picked && !rewrite;
   useEffect(() => {
-    if (!picked || typeof CSS === "undefined" || !CSS.highlights) return;
-    CSS.highlights.set("rewrite-target", new Highlight(picked.range));
-    return () => void CSS.highlights.delete("rewrite-target");
-  }, [picked]);
-
-  // What the reader has highlighted here, which is all Claude will be asked to replace.
-  const readSelection = () => {
-    const selection = window.getSelection();
-    const selected = selection?.rangeCount ? selection.getRangeAt(0) : null;
-    const paragraph = rewritable.current;
-    // Trimmed to the rewritable paragraph: the rest is wording the draft does not contain.
-    const range = paragraph && selected?.intersectsNode(paragraph) ? selected.cloneRange() : null;
-    if (range && !paragraph!.contains(range.startContainer)) range.setStart(paragraph!, 0);
-    if (range && !paragraph!.contains(range.endContainer)) range.setEnd(paragraph!, paragraph!.childNodes.length);
-    const text = range?.toString().trim() ?? "";
-    if (!range || !claudeWrote || text.length <= 3 || text.length > MAX_QUOTE || !canEdit || blocked || !!waiting || !!asking) {
-      setPicked(null);
-      return;
-    }
-    // Held in page coordinates, so the toolbar keeps following the words when the page scrolls.
-    const box = range.getBoundingClientRect();
-    setPicked({ quote: text, rect: { top: box.top + window.scrollY, left: box.left + window.scrollX, width: box.width, height: box.height }, range: range.cloneRange() });
-  };
-
-  // A drag often ends past the text, so the release is heard anywhere on the page.
-  const watchSelection = () => document.addEventListener("mouseup", () => setTimeout(readSelection), { once: true });
+    if (stale) onClosePicked();
+  }, [stale, onClosePicked]);
 
   const askClaude = (instruction: string) => {
     if (!picked || !section) return;
     setBaseline(show(draft.content![section]));
     onRegenerate({ section, instruction, quote: picked.quote });
-    setPicked(null);
+    onClosePicked();
   };
 
   return (
@@ -371,29 +411,39 @@ function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked
       {editing ? (
         <SectionForm proposal={proposal} draft={draft} block={block} version={version} onClose={() => setEditing(false)} />
       ) : (
-        <div ref={body} onMouseDown={watchSelection} onKeyUp={readSelection} className="grid gap-2 break-words whitespace-pre-wrap">
+        <div className="grid gap-2 break-words whitespace-pre-wrap">
           {block.lead && (
             <p>
               <FactText text={block.lead} facts={facts} />
             </p>
           )}
           {block.body && (
-            <p ref={rewritable}>
+            <p data-rewrite={rewrite}>
               <FactText text={block.body} facts={facts} sources={prefer(sources, OWN_FIELD[key])} worded={claudeWrote ? block.body : ""} />
             </p>
           )}
           {noApproach && <p className="text-sm text-destructive">No recommended approach yet: Claude&apos;s text had numbers that are not in your details.</p>}
           {block.after && !noApproach && (
             <p>
-              <FactText text={block.after} facts={facts} sources={prefer(sources, "Goals")} worded={goals} />
+              {goals && goalsAt !== -1 ? (
+                <>
+                  <FactText text={block.after.slice(0, goalsAt)} facts={facts} />
+                  <span data-rewrite={rewrite}>
+                    <FactText text={goals} facts={facts} sources={prefer(sources, "Goals")} worded={goals} />
+                  </span>
+                  <FactText text={block.after.slice(goalsAt + goals.length)} facts={facts} />
+                </>
+              ) : (
+                <FactText text={block.after} facts={facts} sources={prefer(sources, "Goals")} worded={goals} />
+              )}
             </p>
           )}
         </div>
       )}
 
       {/* Highlighting inside a section opens a toolbar anchored to the selection, instead of a button below it. */}
-      {canEdit && section && !editing && !waiting && picked && (
-        <SelectionToolbar quote={picked.quote} rect={picked.rect} disabled={blocked} onFire={askClaude} onClose={() => setPicked(null)} />
+      {rewrite && picked && (
+        <SelectionToolbar quote={picked.quote} rect={picked.rect} disabled={blocked} onFire={askClaude} onClose={onClosePicked} />
       )}
 
       {key === "approach" && draft.checkApproach && !noApproach && (
@@ -497,13 +547,12 @@ function SectionForm({ proposal, draft, block, version, onClose }: { proposal: P
   const queries = useQueryClient();
   const [start] = useState(() => startValues(block, draft.content!, proposal));
   const [values, setValues] = useState(start);
-  const [comment, setComment] = useState("");
   const [leaving, setLeaving] = useState(false);
   const dirty = PARTS[block.key].some(({ field }) => values[field] !== start[field]);
   useLeaveWarning(dirty);
 
   const save = useMutation({
-    mutationFn: () => api(`/api/proposals/${proposal.id}/draft/text`, { method: "PUT", body: JSON.stringify({ version, comment, sections: toSections(block.key, values) }) }),
+    mutationFn: () => api(`/api/proposals/${proposal.id}/draft/text`, { method: "PUT", body: JSON.stringify({ version, sections: toSections(block.key, values) }) }),
     // The server already answered 204, so close now. The refetch can land behind the closing editor.
     onSuccess: () => {
       onClose();
@@ -528,10 +577,6 @@ function SectionForm({ proposal, draft, block, version, onClose }: { proposal: P
           <Textarea rows={rows} maxLength={MAX_TEXT} value={values[field]} disabled={save.isPending} onChange={(e) => setValues({ ...values, [field]: e.target.value })} />
         </label>
       ))}
-      <label className="grid gap-1.5 text-sm">
-        Comment on this change (optional)
-        <Input maxLength={MAX_COMMENT} value={comment} disabled={save.isPending} onChange={(e) => setComment(e.target.value)} />
-      </label>
       <FormError message={save.error?.message} />
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={save.isPending || !dirty}>

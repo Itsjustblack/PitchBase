@@ -36,7 +36,7 @@ export function SelectionToolbar({ quote, rect, disabled, onFire, onClose }: Pro
   return (
     <PopoverPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
       <PopoverPrimitive.Portal>
-        <PopoverPrimitive.Positioner anchor={anchor} side="top" align="center" sideOffset={8} collisionPadding={8} className="z-50">
+        <PopoverPrimitive.Positioner data-rewrite-popup anchor={anchor} side="top" align="center" sideOffset={8} collisionPadding={8} className="z-50">
           <PopoverPrimitive.Popup className="flex w-80 flex-col gap-2 rounded-none bg-popover p-2.5 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden">
             <div className="flex items-center justify-between gap-2">
               <p className="label-mono text-muted-foreground">Rewrite the highlighted words</p>
