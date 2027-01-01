@@ -204,7 +204,7 @@ describe("a bounce", () => {
     const emailId = await accepted();
     await hook("email.bounced", emailId, BOUNCE);
     const form = (await api().get(`/api/proposals/${id}`).set(owner.header)).body;
-    expect((await api().put(`/api/proposals/${id}`).set(owner.header).send({ ...form, clientEmail: "right@acme.example" })).status).toBe(204);
+    expect((await api().put(`/api/proposals/${id}`).set(owner.header).send({ ...form, title: "Order Sync", clientEmail: "right@acme.example" })).status).toBe(204);
     for (const type of ["email.sent", "email.delivered", "email.bounced"]) await hook(type, emailId, BOUNCE);
     expect(await stage()).toBe("draft");
   });

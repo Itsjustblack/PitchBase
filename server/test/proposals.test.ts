@@ -28,6 +28,7 @@ const form = (over: Record<string, unknown> = {}) => ({
   clientEmail: "Ada@acme.example",
   company: "Acme Foods",
   callDate: "2026-01-15",
+  title: "Stock Link",
   needs: "Orders are copied by hand every day",
   goals: "Cut order entry time in half",
   scope: "Connect the shop to the stock system",
@@ -157,7 +158,7 @@ describe("creating a proposal", () => {
   it("warns about a proposal that already exists for the client", async () => {
     await create(seller);
     const colleague = await t.addUser("salesperson");
-    const existing = (body: object) => request(t.app).post("/api/proposals/existing").set(colleague.header).send(body);
+    const existing = (body: object) => request(t.app).post("/api/proposals/existing").set(colleague.header).send({ title: "Stock Link", ...body });
     for (const body of [{ clientEmail: " ada@ACME.example", company: "Other" }, { clientEmail: "", company: "acme foods " }]) {
       const res = await existing(body);
       expect(res.body.proposals).toEqual([{ id: expect.any(String), clientName: "Ada Obi", company: "Acme Foods", stage: "draft" }]);
@@ -168,16 +169,23 @@ describe("creating a proposal", () => {
   });
 });
 
+describe("the title", () => {
+  it.each(["", "  ", undefined])("is needed to create a proposal (%j)", async (title) => {
+    expect((await create(seller, form({ title }))).status).toBe(400);
+    expect((await list(seller)).body.proposals).toEqual([]);
+  });
+});
+
 describe("two proposals for one client", () => {
   const titles = async (body: object) =>
     (await request(t.app).post("/api/proposals/existing").set(seller.header).send({ clientEmail: "ada@acme.example", company: "Acme Foods", ...body })).body.proposals.map((p: { title: string }) => p.title);
 
-  it("are flagged only when the title is the same too, or missing", async () => {
+  it("are flagged only when the title is the same or similar too", async () => {
     await create(seller, form({ title: "Order Sync" }));
     await create(seller, form({ title: "Warehouse Report" }));
     expect(await titles({ title: "Staff Training" })).toEqual([]);
     expect(await titles({ title: " order-sync " })).toEqual(["Order Sync"]);
-    expect((await titles({ title: "" })).sort()).toEqual(["Order Sync", "Warehouse Report"]);
+    expect(await titles({ title: "Digital Order Sync App" })).toEqual(["Order Sync"]);
     expect(await titles({ title: "Order Sync", clientEmail: "bo@other.example", company: "Other" })).toEqual([]);
   });
 
@@ -232,7 +240,7 @@ describe("the list", () => {
     await create(seller, form({ title: "Warehouse Report" }));
     await create(seller);
     const titles = async (user: User, search = "") => (await list(user, { search })).body.proposals.map((p: { title?: string }) => p.title).sort();
-    expect(await titles(seller)).toEqual(["", "Order Sync", "Warehouse Report"]);
+    expect(await titles(seller)).toEqual(["Order Sync", "Stock Link", "Warehouse Report"]);
     expect(await titles(seller, "warehouse")).toEqual(["Warehouse Report"]);
     expect(await titles(await t.addUser("admin"), "warehouse")).toEqual(["Warehouse Report"]);
     const colleague = await t.addUser("salesperson");

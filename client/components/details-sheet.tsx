@@ -15,7 +15,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 
 const NAMES = Object.keys(FORM_FIELDS) as (keyof ProposalForm)[];
 const MONEY: (keyof ProposalForm)[] = ["price", "budgetUsd"];
-// The only fields that may be left blank; a blank one reads "Not provided" rather than a silent gap.
+// Fields that can be blank, the title only on older proposals; a blank one reads "Not provided" rather than a silent gap.
 const OPTIONAL: (keyof ProposalForm)[] = ["title", "jobTitle", "industry", "budgetUsd"];
 
 /** What was entered on the form, out of the way until it is asked for. */

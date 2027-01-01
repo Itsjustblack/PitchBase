@@ -431,7 +431,7 @@ describe("the worker", () => {
 
     id = await approvedProposal({ stage: "failed" });
     const form = (await api().get(`/api/proposals/${id}`).set(owner.header)).body;
-    expect((await api().put(`/api/proposals/${id}`).set(owner.header).send({ ...form, price: "$60,000" })).status).toBe(204);
+    expect((await api().put(`/api/proposals/${id}`).set(owner.header).send({ ...form, title: "Order Sync", price: "$60,000" })).status).toBe(204);
     expect(await stage()).toBe("draft");
     expect((await send(owner, { version: 2 })).status).toBe(409);
   });

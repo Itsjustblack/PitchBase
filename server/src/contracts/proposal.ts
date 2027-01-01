@@ -63,7 +63,7 @@ export const proposalSchema = z.object({
   jobTitle: optional(200),
   industry: optional(200),
   callDate: z.iso.date("Enter the date of the call").refine((v) => v <= today(), "The call date cannot be in the future"),
-  title: optional(MAX_TITLE),
+  title: required(MAX_TITLE),
   needs: described,
   goals: described,
   scope: described,
