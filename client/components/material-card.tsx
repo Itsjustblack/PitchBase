@@ -30,7 +30,7 @@ const BLOCKS: { kind: MaterialKind; title: string; about: string; placeholder: s
   {
     kind: "CLIENT_INFO",
     title: "Call notes and client information",
-    about: "What the client told you. Claude reads this to fill in the form below, and its facts can reach the proposal.",
+    about: "What the client told you. Its facts can reach the proposal.",
     placeholder: "Paste your call notes here",
   },
   {
@@ -45,7 +45,7 @@ const BLOCKS: { kind: MaterialKind; title: string; about: string; placeholder: s
 export type MaterialHandle = { flush: () => Promise<void> };
 
 /** The pasted text and files behind a saved proposal. */
-export function MaterialCard({ proposal }: { proposal: Proposal }) {
+export function MaterialCard({ proposal, ref }: { proposal: Proposal; ref?: React.Ref<MaterialHandle> }) {
   const me = useMe();
   const path = `/api/proposals/${proposal.id}/material`;
   const queries = useQueryClient();
@@ -62,7 +62,7 @@ export function MaterialCard({ proposal }: { proposal: Proposal }) {
   return (
     <Panel title="Supporting material" className="grid gap-5">
       {problem && canEdit && <p className="text-sm text-warning">Drafting is blocked. {problem}</p>}
-      <MaterialSections path={path} items={material.data?.items} error={material.error} canEdit={canEdit} canDownload onChange={refresh} />
+      <MaterialSections ref={ref} saveHere path={path} items={material.data?.items} error={material.error} canEdit={canEdit} canDownload onChange={refresh} />
     </Panel>
   );
 }
@@ -72,6 +72,8 @@ type SectionProps = {
   items?: MaterialItem[];
   error: Error | null;
   canEdit: boolean;
+  /** Gives each box its own Save, for a page with no next step to do it. */
+  saveHere?: boolean;
   /** Locks editing for a while without unmounting the boxes, which would lose their text. */
   disabled?: boolean;
   canDownload?: boolean;
@@ -84,7 +86,7 @@ type SectionProps = {
 };
 
 /** One block per kind, so what Claude takes as fact and what it only copies in style never blur. */
-export function MaterialSections({ path, items, error, canEdit, disabled, canDownload, onChange, only, onReadable, ref }: SectionProps) {
+export function MaterialSections({ path, items, error, canEdit, saveHere, disabled, canDownload, onChange, only, onReadable, ref }: SectionProps) {
   const boxes = useRef<Record<string, MaterialInputHandle | null>>({});
   // Each box hides the item it just saved, so the text is not shown twice.
   const [owned, setOwned] = useState<Record<string, string | null>>({});
@@ -123,6 +125,7 @@ export function MaterialSections({ path, items, error, canEdit, disabled, canDow
                 kind={kind}
                 path={path}
                 placeholder={placeholder}
+                saveHere={saveHere}
                 disabled={disabled}
                 onOwn={(id) => setOwned((was) => ({ ...was, [kind]: id }))}
                 onTyped={typedCallback(kind)}
