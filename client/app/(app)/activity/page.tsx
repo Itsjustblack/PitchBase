@@ -125,7 +125,9 @@ export default function Activity() {
                         {entry.by} · {at}
                       </p>
                     </TableCell>
-                    <TableCell className="hidden px-4 py-3 align-top wrap-anywhere whitespace-normal text-muted-foreground sm:table-cell">{entry.by}</TableCell>
+                    <TableCell className="hidden px-4 py-3 align-top text-muted-foreground sm:table-cell">
+                      <p className="max-w-48 truncate whitespace-nowrap" title={entry.by}>{entry.by}</p>
+                    </TableCell>
                     <TableCell className="hidden px-4 py-3 text-right align-top font-mono text-xs text-muted-foreground sm:table-cell">{at}</TableCell>
                   </TableRow>
                 );
