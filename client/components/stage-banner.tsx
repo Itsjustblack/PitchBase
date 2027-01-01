@@ -52,7 +52,7 @@ export function StageBanner({ proposal }: { proposal: Proposal }) {
   } else if (stage === "failed") {
     tone = "destructive";
     title = "It did not send";
-    const label = latest?.failReason ? FAIL_LABELS[latest.failReason] : "";
+    const label = latest?.failReason ? `${FAIL_LABELS[latest.failReason]}.` : "";
     detail = `${label} Try again sends the same proposal. Changing it returns it to Draft.`.trim();
   } else if (stage === "delivered") {
     tone = "success";

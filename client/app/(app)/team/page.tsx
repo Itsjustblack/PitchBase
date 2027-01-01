@@ -283,7 +283,7 @@ function Member({ member }: { member: TeamMember }) {
   const askRevoke = () =>
     setAsk({
       title: `Revoke ${who}?`,
-      description: `${self ? "This is you. You will lose access at once." : "They lose access at once."} Their proposals stay, and an admin can assign them to a salesperson.`,
+      description: `${self ? "This is you. You will lose access at once. Your" : "They lose access at once. Their"} proposals stay, and an admin can assign them to a salesperson.`,
       confirmLabel: "Revoke access",
       destructive: true,
       run: () => act.mutate({ path: "/revoke", done: "Access revoked" }),
@@ -293,10 +293,11 @@ function Member({ member }: { member: TeamMember }) {
     setAsk({
       title: `Change ${who} to ${ROLE_LABELS[next].toLowerCase()}?`,
       description:
-        (self ? "This is you. " : "") +
-        (next === "admin"
+        self
+          ? "This is you. You can no longer approve or manage the team, so an owner waiting for you can swap you. Approvals you already gave still count."
+          : next === "admin"
           ? "Their proposals stay theirs, but they can no longer edit or send them. An admin can assign them to a salesperson."
-          : "They can no longer approve, so an owner waiting for them can swap them. Approvals already given still count. Their own proposals are theirs to edit and send again."),
+          : "They can no longer approve, so an owner waiting for them can swap them. Approvals already given still count. Their own proposals are theirs to edit and send again.",
       confirmLabel: `Make ${ROLE_LABELS[next].toLowerCase()}`,
       run: () => act.mutate({ path: "/role", body: { role: next }, done: "Role changed" }),
     });

@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { FORM_FIELDS as LABELS } from "@/lib/contracts/edit";
 import { CLIENT_FIELDS, mergeFound, NOTE_FIELDS, PROJECT_FIELDS, type Found, type NoteValues, type ReadNotes } from "@/lib/contracts/intake";
 import { type MaterialItem } from "@/lib/contracts/material";
-import { longDate, proposalSchema, type ProposalRow } from "@/lib/contracts/proposal";
+import { formatUsd, longDate, proposalSchema, type ProposalRow } from "@/lib/contracts/proposal";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Pencil, Sparkles, TriangleAlert } from "lucide-react";
 import Link from "next/link";
@@ -59,6 +59,7 @@ function Steps() {
   const [read, setRead] = useState<{ notesKey: string; filled: Found }>({ notesKey: "", filled: {} });
   const [reading, setReading] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [warning, setWarning] = useState<{ for: string; proposals: ProposalRow[] }>();
   const notes = useRef<MaterialHandle>(null);
   const extra = useRef<MaterialHandle>(null);
@@ -162,7 +163,9 @@ function Steps() {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (step === 3) return create();
-    if (await passes(step)) next();
+    setMoving(true);
+    const ok = await passes(step).finally(() => setMoving(false));
+    if (ok) next();
   }
 
   /** Marks a value Claude found, so it gets a second look. */
@@ -171,8 +174,8 @@ function Steps() {
     return undefined;
   };
 
-  const busy = reading || isSubmitting || saved;
-  const label = step === 3 ? (isSubmitting || saved ? "Saving..." : warning ? "Create anyway" : "Create proposal") : "Next";
+  const busy = reading || moving || isSubmitting || saved;
+  const label = step === 3 ? (isSubmitting || saved ? "Saving..." : warning ? "Create anyway" : "Create proposal") : moving ? "Saving..." : "Next";
 
   return (
     <>
@@ -267,7 +270,7 @@ function Steps() {
               </div>
               {/* The second click of a double click must not act on the next step. */}
               <Button type="submit" disabled={busy} onClick={(e) => e.detail > 1 && e.preventDefault()}>
-                {isSubmitting || saved ? <Spinner /> : null}
+                {moving || isSubmitting || saved ? <Spinner /> : null}
                 {label}
                 {!busy && step < 3 && <ArrowRight />}
               </Button>
@@ -329,7 +332,7 @@ function Overview({ values, items, onEdit }: { values: NoteValues; items: Materi
               <div key={field} className="grid gap-0.5 py-2 first:pt-0 last:pb-0 sm:grid-cols-[13rem_1fr] sm:gap-4">
                 <dt className="text-muted-foreground">{LABELS[field].label.replace(/ \(.*\)/, "")}</dt>
                 <dd className="text-sm">
-                  {values[field] ? <Value text={field === "callDate" ? longDate(values.callDate) : values[field]} /> : <span className="text-muted-foreground">Not given</span>}
+                  {values[field] ? <Value text={field === "callDate" ? longDate(values.callDate) : field === "price" || field === "budgetUsd" ? formatUsd(values[field]) : values[field]} /> : <span className="text-muted-foreground">Not given</span>}
                   {problem(field) && <p className="text-xs text-destructive">{problem(field)}</p>}
                 </dd>
               </div>

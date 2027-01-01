@@ -72,7 +72,7 @@ export function DetailsSheet({ proposal }: { proposal: Proposal }) {
             const blank = !shown && OPTIONAL.includes(name);
             return (
               <div key={name} className="grid gap-0.5 py-2.5 last:pb-0">
-                <dt className="label-mono text-muted-foreground">{FORM_FIELDS[name].label.replace(/ \(.*optional\)/, "")}</dt>
+                <dt className="label-mono text-muted-foreground">{FORM_FIELDS[name].label.replace(/ \((such as .*|.*optional)\)/, "")}</dt>
                 <dd className={cn("break-words whitespace-pre-wrap", blank && "text-muted-foreground")}>{blank ? "Not provided" : shown || "-"}</dd>
               </div>
             );

@@ -6,6 +6,7 @@ import { type SendState } from "@/lib/contracts/sending";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Link2, Send } from "lucide-react";
 import { useState } from "react";
+import { z } from "zod";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyButton } from "@/components/copy-button";
 import { FormError } from "@/components/form-error";
@@ -26,6 +27,7 @@ export function DeliverySheet({ proposal }: { proposal: Proposal }) {
   const [closing, setClosing] = useState(false);
   const [resendTo, setResendTo] = useState(proposal.clientEmail);
   const [asking, setAsking] = useState(false);
+  const [badAddress, setBadAddress] = useState(false);
   const linkPath = `/api/proposals/${proposal.id}/client-link`;
   const sendPath = `/api/proposals/${proposal.id}/send`;
 
@@ -111,10 +113,11 @@ export function DeliverySheet({ proposal }: { proposal: Proposal }) {
               <h3 className="label-mono text-muted-foreground">Resend</h3>
               <label className="grid gap-1.5 text-sm">
                 Send to
-                <Input type="email" maxLength={254} value={resendTo} onChange={(e) => setResendTo(e.target.value)} />
+                <Input type="email" maxLength={254} value={resendTo} aria-invalid={badAddress} onChange={(e) => (setResendTo(e.target.value), setBadAddress(false))} />
+                {badAddress && <span className="text-xs text-destructive">Enter a valid email address</span>}
               </label>
               <p className="text-xs text-muted-foreground">A changed address is for this send only. It does not change the proposal&apos;s own client email.</p>
-              <Button size="sm" className="justify-self-start" disabled={resend.isPending || !state.data} onClick={() => setAsking(true)}>
+              <Button size="sm" className="justify-self-start" disabled={resend.isPending || !state.data} onClick={() => (z.email().safeParse(resendAddress).success ? setAsking(true) : setBadAddress(true))}>
                 <Send /> Resend to the client
               </Button>
             </section>
