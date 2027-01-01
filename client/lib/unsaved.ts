@@ -25,4 +25,11 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 };
+
+let ask: ((go: () => void) => void) | null = null;
+/** The guard says here how to put the question. */
+export const setAsk = (next: typeof ask) => void (ask = next);
+/** Runs go at once, or after the person agrees to lose unsaved typing. */
+export const leaveSafely = (go: () => void) => (ask && hasUnsaved() ? ask(go) : go());
+
 export const useHasUnsaved = () => useSyncExternalStore(subscribe, hasUnsaved, () => false);

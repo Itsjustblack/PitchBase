@@ -17,6 +17,7 @@ import {
 import { useMe } from "@/lib/me";
 import { NAV, navFor } from "@/lib/nav";
 import { signOut } from "@/lib/session";
+import { leaveSafely } from "@/lib/unsaved";
 import { Brand } from "./brand";
 
 /** Black sidebar on a laptop, which folds to icons; a drawer on a phone. */
@@ -57,7 +58,7 @@ export function AppNav() {
         </div>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton tooltip="Sign out" onClick={signOut}>
+            <SidebarMenuButton tooltip="Sign out" onClick={() => leaveSafely(() => void signOut())}>
               <LogOut />
               <span>Sign out</span>
             </SidebarMenuButton>
