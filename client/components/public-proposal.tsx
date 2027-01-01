@@ -41,7 +41,7 @@ export function PublicProposal() {
       <main className="mx-auto grid w-full max-w-3xl content-start gap-4 p-4 sm:py-8 print:max-w-none print:p-0">
         <header className="flex items-center justify-between gap-3">
           <p className="flex items-center gap-2.5 font-semibold">
-            <span className="flex size-8 items-center justify-center border border-current font-mono text-sm">K</span>
+            <span className="flex size-8 items-center justify-center border border-current font-mono text-sm">P</span>
             Pitch Base
           </p>
           {doc && !gone && (
