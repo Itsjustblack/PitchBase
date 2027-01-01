@@ -18,7 +18,7 @@ Rules:
 - jobTitle, industry and budget_private are optional. A null value means the salesperson did not provide it: never guess it, never work around it, never mention it.
 
 Parts:
-- needs: the client's needs, reworded. It follows "help <company> address the following needs:".
+- needs: the client's needs, reworded as full sentences in their own paragraph, starting with a capital letter, shown under "help <company> address the following needs:".
 - goals: a phrase that completes "this solution will help ...", starting with a verb, ending with a full stop.
 - scope: the project scope, reworded.
 - approach: the recommended approach, in one or two short paragraphs, built only on the details.
