@@ -1,5 +1,6 @@
-import { BLOCK_LABELS, RETRY_AFTER_MS, SECTION_LABELS, SECTIONS, type BlockKey } from "@/contracts/draft";
+import { BLOCK_LABELS, RETRY_AFTER_MS, SECTION_LABELS, SECTIONS, piecesText, type BlockKey, type DraftContent } from "@/contracts/draft";
 import { type ProposalForm } from "@/contracts/proposal";
+import { sectionPieces } from "@/contracts/section";
 import { notArchived } from "@/services/proposal/access";
 import { logActivity } from "@/repository/activity";
 import { afterChange, saveVersion } from "@/services/proposal/save-change";
@@ -27,37 +28,37 @@ export async function inputFor(db: Db, proposal: Proposal): Promise<DraftInput> 
 }
 
 /** Takes the proposal's one run with a single conditional update or the primary key. False if another click has it. */
-async function claim(db: Prisma.TransactionClient, proposalId: string, runKey: string, section: BlockKey | null) {
+async function claim(db: Prisma.TransactionClient, proposalId: string, runKey: string, section: BlockKey | null, replace: boolean) {
   const run = { status: "drafting" as const, runKey, startedAt: new Date(), section, error: "" };
   const { count } = await db.draft.updateMany({
     where: {
       proposalId,
       runKey: { not: runKey },
       suggestion: { equals: Prisma.DbNull },
-      // A whole draft never overwrites text; a regenerate needs text to replace.
-      content: section ? { not: Prisma.DbNull } : { equals: Prisma.DbNull },
+      // A first draft never overwrites text; a regenerate needs text to replace.
+      content: section || replace ? { not: Prisma.DbNull } : { equals: Prisma.DbNull },
       OR: [{ status: { not: "drafting" } }, { startedAt: { lt: new Date(Date.now() - RETRY_AFTER_MS) } }],
     },
     data: run,
   });
   if (count) return true;
-  if (section) return false;
+  if (section || replace) return false;
   const { count: created } = await db.draft.createMany({ data: { proposalId, ...run }, skipDuplicates: true });
   return created > 0;
 }
 
 /** Claims the run; a rewrite after approval makes the proposal a Draft in the same transaction. */
-export function claimRun(db: Db, { id, stage }: Proposal, runKey: string, section: BlockKey | null, actorId: string) {
+export function claimRun(db: Db, { id, stage }: Proposal, runKey: string, section: BlockKey | null, actorId: string, replace = false) {
   return db.$transaction(async (tx) => {
     await holdProposal(tx, id);
     // False first, so an old click arriving again moves nothing.
-    if (!(await claim(tx, id, runKey, section))) return false;
+    if (!(await claim(tx, id, runKey, section, replace))) return false;
     const reopens = stage !== "draft" && stage !== "in_review";
     const data = reopens ? afterChange(stage, actorId) : { updatedAt: new Date() };
     // Refused if it was sent, archived or moved on since it was read; this also undoes the claim.
     const { count } = await tx.proposal.updateMany({ where: { id, stage, ...notArchived }, data });
     if (!count) throw new HttpError(409, ProposalMessages.STALE_RELOAD);
-    if (reopens) await logActivity(tx, { actorId, action: "returned_to_draft", proposalId: id, detail: `Regenerating ${BLOCK_LABELS[section!]}` });
+    if (reopens) await logActivity(tx, { actorId, action: "returned_to_draft", proposalId: id, detail: `Regenerating ${section ? BLOCK_LABELS[section] : "the whole proposal"}` });
     return true;
   });
 }
@@ -97,29 +98,46 @@ export async function freshInput(db: Db, proposalId: string) {
   return inputFor(db, await db.proposal.update({ where: { id: proposalId }, data: { updatedAt: new Date() } }));
 }
 
-/** Starts a whole draft. Null if the claim was not won; `done` settles when Claude's text is saved or marked failed. */
-export async function startDraft({ db, claude }: { db: Db; claude: Claude }, proposal: Proposal, requestKey: string, actorId: string) {
+/** What changes when a whole new draft replaces the old. Sections Claude does not write, such as Pricing, keep their wording. */
+function replaced(form: ProposalForm, old: DraftContent, fresh: DraftContent) {
+  const content: DraftContent = { ...old, ...fresh, texts: { ...old.texts, approach: undefined, deliverables: undefined, ...fresh.texts } };
+  const facts = { ...form, ownerName: "" };
+  const text = (from: DraftContent, section: BlockKey) => piecesText(sectionPieces(facts, from, section));
+  const changes = SECTIONS.map((section) => ({ section: SECTION_LABELS[section], by: "ai" as const, before: text(old, section), after: text(content, section) }));
+  return { content, changes: changes.filter(({ before, after }) => before !== after) };
+}
+
+/** Starts a whole draft; replace writes over the one there, which stays until the new one is saved. Null if the claim was not won; `done` settles when Claude's text is saved or marked failed. */
+export async function startDraft({ db, claude }: { db: Db; claude: Claude }, proposal: Proposal, requestKey: string, actorId: string, replace = false) {
   const { id } = proposal;
   // Checked before the claim, so a refusal leaves nothing marked as drafting.
   await inputFor(db, proposal);
-  if (!(await claimRun(db, proposal, requestKey, null, actorId))) return null;
+  if (!(await claimRun(db, proposal, requestKey, null, actorId, replace))) return null;
   const done = run(
     db,
     id,
     requestKey,
     actorId,
-    async () => writeDraft(claude, await freshInput(db, id), recordCalls(db, { proposalId: id }, "draft")),
+    async () => {
+      const result = await writeDraft(claude, await freshInput(db, id), recordCalls(db, { proposalId: id }, replace ? "regenerate" : "draft"));
+      // The form text stands in on a first draft; here it would push out good wording.
+      if (replace && result.failed.length) throw new DraftFailure(DraftMessages.wrongSections(result.failed.map((s) => SECTION_LABELS[s]).join(", ")));
+      return result;
+    },
     async (tx, { content, failed: sections, wording }) => {
-      const data = { status: "ready" as const, content, checkApproach: false };
+      const old = replace ? ((await tx.draft.findUniqueOrThrow({ where: { proposalId: id } })).content as DraftContent) : null;
+      const swap = old && replaced(toForm(await tx.proposal.findUniqueOrThrow({ where: { id } })), old, content);
+      const data = { status: "ready" as const, content: swap?.content ?? content, checkApproach: false };
       const { count } = await tx.draft.updateMany({ where: latest(id, requestKey), data });
       if (!count) return;
       // Also when archived mid-run: the text is paid for, and needs its own version number.
       const { version } = await tx.proposal.update({ where: { id }, data: { version: { increment: 1 } }, select: { version: true } });
-      const changes = SECTIONS.flatMap((section) => {
+      const first = SECTIONS.flatMap((section) => {
         const after = wording[section];
         return after ? [{ section: SECTION_LABELS[section], by: "ai" as const, before: "", after }] : [];
       });
-      await saveVersion(tx, { proposalId: id, number: version, actorId, changes });
+      await saveVersion(tx, { proposalId: id, number: version, actorId, changes: swap?.changes ?? first });
+      if (swap) return logActivity(tx, { actorId, action: "draft_generated", proposalId: id, detail: "Regenerated the whole proposal" });
       const detail = sections.length ? `failed the number check: ${sections.map((s) => SECTION_LABELS[s]).join(", ")}` : "";
       await logActivity(tx, { actorId, action: "draft_generated", proposalId: id, detail });
     },

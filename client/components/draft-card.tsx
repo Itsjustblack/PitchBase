@@ -1,6 +1,6 @@
 "use client";
 
-import { BLOCK_LABELS, hasApproach, MAX_INSTRUCTION, MAX_QUOTE, piecesText, proposalDocument, type Block, type BlockKey, type Draft, type Facts, type Piece } from "@/lib/contracts/draft";
+import { BLOCK_LABELS, hasApproach, MAX_INSTRUCTION, MAX_QUOTE, piecesText, proposalDocument, SECTIONS, type Block, type BlockKey, type Draft, type Facts, type Piece } from "@/lib/contracts/draft";
 import { EDITABLE_STAGES } from "@/lib/contracts/edit";
 import { materialProblem, type MaterialItem } from "@/lib/contracts/material";
 import { type Proposal } from "@/lib/contracts/proposal";
@@ -24,7 +24,7 @@ import { useMe } from "@/lib/me";
 import { useUnsaved } from "@/lib/unsaved";
 import { cn } from "@/lib/utils";
 
-type Run = { section: BlockKey | null; instruction?: string; quote?: string; at?: number };
+type Run = { section: BlockKey | null; /** With no section: write over the whole draft. */ replace?: boolean; instruction?: string; quote?: string; at?: number };
 type Picked = { key: BlockKey; quote: string; at: number; rect: PageRect; range: Range };
 
 /** What is being rewritten: a passage, or the whole section when there is no length. */
@@ -48,6 +48,7 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
     : me.role === "salesperson" && proposal.ownerId === me.id && EDITABLE_STAGES.includes(proposal.stage);
   const canEdit = !proposal.archived && mine;
   const [reopening, setReopening] = useState<Run | null>(null);
+  const [replacing, setReplacing] = useState(false);
   // One popup for the whole document. Captured at selection time, so opening its input can't collapse it.
   const [picked, setPicked] = useState<Picked | null>(null);
   const closePicked = useCallback(() => setPicked(null), []);
@@ -124,7 +125,7 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
 
   // Each click has its own key, so the server never runs one click twice.
   const run = useMutation({
-    mutationFn: ({ section, instruction, quote, at }: Run) => post(section ? "/regenerate" : "", { requestKey: crypto.randomUUID(), ...(section && { section, instruction, quote, at }) }),
+    mutationFn: ({ section, replace, instruction, quote, at }: Run) => post(section ? "/regenerate" : "", { requestKey: crypto.randomUUID(), ...(section ? { section, instruction, quote, at } : { replace }) }),
     onSettled: refresh,
   });
   const draft = useQuery({
@@ -150,12 +151,16 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
   const working = (run.isPending || d.status === "drafting") && !d.stale;
   const blocked = !material.data || !!problem || working || !!d.suggestion;
   const running = run.isPending ? run.variables.section : d.section;
-  const retry = () => start({ section: d.section });
+  const retry = () => start({ section: d.section, replace: !d.section && !!d.content });
   const doc = d.content && proposalDocument({ ...proposal, ownerName: d.preparedBy }, d.content);
   const facts: Facts = { ...proposal, ownerName: d.preparedBy };
   // After a reload the highlighted words are not known, so the whole section shows as being rewritten.
   const sent = run.variables?.section === running ? run.variables : undefined;
   const busy: Busy | null = working && running ? { at: sent?.at ?? 0, length: sent?.quote?.length ?? 0 } : null;
+  const busyAt = (key: BlockKey) => {
+    if (running) return running === key ? busy : null;
+    return working && SECTIONS.some((section) => section === key) ? { at: 0, length: 0 } : null;
+  };
   // The older of the two reads: if either is out of date, the server refuses the save.
   const version = Math.min(d.version, proposal.version);
 
@@ -165,7 +170,7 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
         <FormError message={(run.error ?? decide.error ?? material.error)?.message} />
         {canEdit && problem && <p className="text-sm text-warning">Drafting is blocked. {problem}</p>}
 
-        {working && <p role="status" className="text-sm">{running ? `Rewriting the ${BLOCK_LABELS[running].toLowerCase()}` : "Drafting"}... this can take up to a minute.</p>}
+        {working && <p role="status" className="text-sm">{running ? `Rewriting the ${BLOCK_LABELS[running].toLowerCase()}` : doc ? "Rewriting the whole proposal" : "Drafting"}... this can take up to a minute.</p>}
         {working && !doc && <Loading shape="document" label="Drafting" />}
         {d.stale && (
           <div className="grid justify-items-start gap-2">
@@ -205,11 +210,19 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
                 <Info className="size-4 shrink-0" /> Highlight any words to have Claude rewrite them.
               </p>
             )}
-            <header className="grid gap-1 border-b pb-3">
-              <h3 className="text-lg font-semibold">{doc.title}</h3>
-              <p className="text-sm text-muted-foreground">
-                {doc.preparedBy} · {doc.date}
-              </p>
+            <header className="flex flex-wrap items-start justify-between gap-3 border-b pb-3">
+              <div className="grid gap-1">
+                <h3 className="text-lg font-semibold">{doc.title}</h3>
+                <p className="text-sm text-muted-foreground">
+                  {doc.preparedBy} · {doc.date}
+                </p>
+              </div>
+              {/* The owner's only: a reviewer rewords one section at a time. */}
+              {canEdit && !inReview && (
+                <Button variant="outline" size="sm" className="font-sans" disabled={blocked} onClick={() => setReplacing(true)}>
+                  <WandSparkles /> Regenerate proposal
+                </Button>
+              )}
             </header>
             {doc.blocks.map((block) => (
               <SectionBlock
@@ -218,7 +231,7 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
                 draft={d}
                 block={block}
                 facts={facts}
-                busy={running === block.key ? busy : null}
+                busy={busyAt(block.key)}
                 canEdit={!!canEdit}
                 blocked={blocked}
                 version={version}
@@ -239,6 +252,14 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
           description="Regenerating returns the proposal to Draft as soon as it starts, even if you then discard the new text. It must be approved again."
           confirmLabel="Regenerate anyway"
           onConfirm={() => reopening && run.mutate(reopening)}
+        />
+        <ConfirmDialog
+          open={replacing}
+          onOpenChange={setReplacing}
+          title="Regenerate the whole proposal?"
+          description={`Claude rewrites the introduction, scope, approach and deliverables. This replaces the text there now, including your edits. The old text stays in the history.${reopens ? " The proposal also goes back to Draft and must be approved again." : ""}`}
+          confirmLabel="Regenerate it"
+          onConfirm={() => run.mutate({ section: null, replace: true })}
         />
       </CardContent>
     </Card>
