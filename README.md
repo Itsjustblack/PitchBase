@@ -1,152 +1,76 @@
 # PitchBase
 
-A web app that turns the notes from a sales call into a client proposal. A salesperson enters the details, Claude drafts the wording, an admin approves it, and only then can it go to the client.
+A web app that turns the notes from a sales call into a client proposal. Claude drafts the wording, an admin approves it, and only then can it go to the client.
 
-## How a proposal moves
+## How it works
 
-```
-Draft  ->  In review  ->  Approved  ->  Sending  ->  Delivered
-  ^            |                           |
-  +-- changes -+                           +------->  Failed (can be sent again)
-```
+1. **Intake**: the salesperson fills in a form, or pastes call notes and lets Claude fill it in. They can add supporting files (PDF, DOCX, TXT).
+2. **Draft**: Claude writes the proposal. The salesperson can edit it or regenerate one section.
+3. **Review**: every admin they pick must approve the same version.
+4. **Send**: the client gets an email with a link to the proposal, which opens without a login.
 
-1. **Intake**: fill in the form, or paste call notes and let Claude copy the details across. Add supporting files (PDF, DOCX, TXT or pasted text).
-2. **Draft**: Claude writes the proposal. Edit it by hand, or regenerate one section and keep or discard the result.
-3. **Review**: the salesperson picks one or more admins. Every one of them must approve the same version.
-4. **Send**: the client gets an email with a link to the proposal page, which they can print or save as PDF.
+Admins also manage the team and see the dashboard, AI spend and system status. Accounts are invite-only.
 
-## Who can do what
+## Rules the server enforces
 
-| Role | Can |
-|---|---|
-| Salesperson | Create, edit, submit and send their own proposals |
-| Admin | Review proposals, manage the team, see the dashboard, AI spend and system health |
-| Client | Open one proposal through its link, with no login |
-
-Accounts are invite-only.
+- **Nothing sends without approval.** Changing a proposal cancels its approvals.
+- **A double click does nothing twice.** Creating, approving and sending are safe to repeat.
+- **Numbers are not made up.** Those in the draft are checked against the form and files.
+- **Failures show.** A bad file, a failed draft or a bounced email says so on screen.
 
 ## Built with
 
 | Part | Tools |
 |---|---|
-| Client | Next.js 16, React 19, Tailwind, shadcn, TanStack Query |
-| Server | Node 24, Express 5, TypeScript, Zod |
-| Data | Postgres, login and file storage on Supabase; Prisma 7 |
+| Client | Next.js, React, Tailwind, shadcn |
+| Server | Node, Express, TypeScript, Prisma |
+| Database, login and files | Supabase |
 | Queues and rate limits | Redis, BullMQ |
-| AI | Claude Haiku (reading notes), Claude Sonnet (writing the proposal) |
-| Email, errors and analytics | Resend, Sentry, Vercel Analytics |
-
-Haiku handles copying details into the form because it is cheap. Sonnet writes the proposal because the client reads it.
-
-## Rules the server enforces
-
-- **Nothing sends without approval.** The check runs in the same database transaction that starts the send. Changing a proposal cancels its approvals.
-- **A double click does nothing twice.** Creating, approving and sending are safe to repeat.
-- **Facts are not made up.** Numbers in the draft are checked against the form and files.
-- **Failures show.** A file that can't be read, an email that bounces or a draft that fails says so on screen.
-- **Requests are limited**, per address per minute: 300 to one endpoint and 1000 in total, with tighter limits on sign-in. If Redis is down, requests are let through.
+| AI | Claude Haiku reads notes (cheap); Claude Sonnet writes the proposal (better wording) |
+| Email | Resend |
+| Logs and alerts | Sentry |
 
 ## Run it locally
 
-You need Node 24+, pnpm 11, Docker (for Redis), and accounts with Supabase, Anthropic and Resend.
+You need Node 24+, pnpm 11, Docker, and accounts with Supabase, Anthropic and Resend.
 
-```sh
-pnpm install
-cp server/.env.example server/.env          # fill in
-cp client/.env.example client/.env.local    # fill in
-docker run -d --name pitchbase-redis -p 127.0.0.1:6390:6379 redis:6.2-alpine redis-server --appendonly yes --maxmemory-policy noeviction
-pnpm db:migrate
-pnpm dev:server                             # first terminal, port 4000
-pnpm dev:client                             # second terminal, port 3000
-```
+1. In Supabase:
+   - Create a **private** storage bucket called `supporting-files`, with a 10 MB file limit.
+   - Turn **off** new user sign-ups.
+   - Set **Email OTP Expiration** to `86400`, so emailed links last a day.
+   - Turn **on** IP address forwarding under Authentication > Rate Limits.
+2. Install, and copy the settings files. Each one says where to find its values.
 
-In Supabase:
+   ```sh
+   pnpm install
+   cp server/.env.example server/.env
+   cp client/.env.example client/.env.local
+   ```
 
-1. Create a **private** storage bucket called `supporting-files`, with a 10 MB file limit.
-2. Turn **off** new user sign-ups.
-3. Set **Email OTP Expiration** to `86400`, so invite and password links last a day.
-4. Turn **on** IP address forwarding under Authentication > Rate Limits.
+3. Fill in both files, with `REDIS_URL=redis://localhost:6390`. Then start Redis, create the tables and make the first admin:
 
-Then make the first admin:
+   ```sh
+   docker run -d --name pitchbase-redis -p 127.0.0.1:6390:6379 redis:6.2-alpine redis-server --appendonly yes --maxmemory-policy noeviction
+   pnpm db:migrate
+   ADMIN_PASSWORD='choose-a-password' pnpm create-admin you@example.com "Your Name"
+   ```
 
-```sh
-ADMIN_PASSWORD='choose-a-password' pnpm create-admin you@example.com "Your Name"
-```
+4. Start each part in its own terminal, then open http://localhost:3000.
 
-## Settings
+   ```sh
+   pnpm dev:server
+   pnpm dev:client
+   ```
 
-Each `.env.example` says where to find every value.
-
-| Server variable | What it is |
-|---|---|
-| `CLIENT_URL` | Address of the client; used for CORS and emailed links |
-| `DATABASE_URL` | Supabase session pooler address |
-| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Login and file storage |
-| `REDIS_URL` | `redis://` or `rediss://` |
-| `ANTHROPIC_API_KEY` | Claude |
-| `RESEND_API_KEY`, `EMAIL_FROM` | Email |
-| `RESEND_WEBHOOK_SECRET` | Proves delivery reports come from Resend |
-| `SENTRY_DSN` | Optional; errors and logs |
-| `NODE_ENV`, `PORT` | `production` when live; the port defaults to 4000 |
-| `ANTHROPIC_EXTRACT_MODEL`, `ANTHROPIC_DRAFT_MODEL` | Optional; change the two Claude models |
-| `DATABASE_CA_CERT` | Optional; checks the database's certificate |
-| `AI_SPEND_ALERT_USD` | Monthly AI spend that triggers an alert (default 20) |
-
-| Client variable | What it is |
-|---|---|
-| `NEXT_PUBLIC_API_URL` | Address of the server |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Lets the browser upload to a link the server signed |
-
-Never put a secret key in a `NEXT_PUBLIC_` variable: it reaches the browser.
-
-## Test and check
-
-```sh
-pnpm test        # needs Redis on port 6390
-pnpm typecheck
-pnpm lint
-pnpm build
-```
-
-Tests use an in-memory Postgres and stand-ins for login, files, Claude and email, so they cost nothing and touch no live service.
-
-## Layout
-
-```
-client/app/            screens: (auth) signed out, (app) signed in, p/[code] the client's page
-server/src/
-  endpoints/           one file per route
-  services/            the rules, one file per action
-  repository/          database calls shared between actions
-  middlewares/         login, roles, rate limits
-  workers/             file reading, email sending, clean-up, reports
-  messages/            error messages people see
-  core/                settings, logger, queues, outside services
-  contracts/           shapes shared with client/lib/contracts
-server/prisma/         schema and migrations
-assets/                intake fields and templates
-```
-
-## API
-
-All routes except `/health` start with `/api`. Errors reply with `{ "error": "message" }`.
-
-| Area | Routes | Access |
-|---|---|---|
-| Sign in | `/auth/*`, `/join` | Public |
-| Client page | `POST /client-page` | Public, needs the link code |
-| Delivery reports | `POST /webhooks/resend` | Signed by Resend |
-| Uptime | `/health`, `/health/live` | Public |
-| Proposals | `/proposals`, with `/draft`, `/material`, `/review` and `/send` under each | Signed in |
-| New proposal form | `/forms/:formKey/*` | Salesperson |
-| Admin | `/team`, `/dashboard`, `/status`, `/health-report`, `/ai-spend` | Admin |
-| Yours | `/me`, `/notices`, `/activity` | Signed in |
+To check a change, run `pnpm test`, `pnpm typecheck` and `pnpm lint`. Tests need Redis running, but call no live service.
 
 ## Deploy
 
-The server runs on Brimble, the client on Vercel, and Redis on redis.io. Keep them, and Supabase, close together (for example, all in Europe).
+Use a separate Supabase project and Redis database for live. A local server sharing them can send live emails.
 
-**Brimble (server)**: create a **Web service** and leave the root directory empty.
+**1. Supabase and Redis**: repeat the Supabase steps above for the live project. Create a database on redis.io and set its eviction policy to `noeviction`, or queued jobs can be lost.
+
+**2. Brimble (server)**: create a **Web service** and leave the root directory empty.
 
 | Setting | Value |
 |---|---|
@@ -157,7 +81,7 @@ The server runs on Brimble, the client on Vercel, and Redis on redis.io. Keep th
 | Watch paths | `server/**`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.base.json`, `.node-version` |
 | Variables | everything in `server/.env.example`, with `NODE_ENV=production`; leave `PORT` out |
 
-**Vercel (client)**
+**3. Vercel (client)**
 
 | Setting | Value |
 |---|---|
@@ -165,15 +89,17 @@ The server runs on Brimble, the client on Vercel, and Redis on redis.io. Keep th
 | Install command | `pnpm install --frozen-lockfile --filter @pitchbase/client...` |
 | Variables | everything in `client/.env.example`, plus `ENABLE_EXPERIMENTAL_COREPACK=1` |
 
-Set `NEXT_PUBLIC_API_URL` on Vercel to the server's address, and `CLIENT_URL` on Brimble to the client's. Redeploy after changing either. Turn on **Analytics** in the Vercel project.
+Set `NEXT_PUBLIC_API_URL` to the server's address, and `CLIENT_URL` on Brimble to the client's. Redeploy after changing either.
 
-**Redis**: set the eviction policy to `noeviction`, or queued jobs can be dropped. Use a different database from your local one.
+**4. First admin**: run `create-admin` as above, with `server/.env` pointing at the live project. Point it back to your local one afterwards.
 
-**Supabase**: use a different project for live. A local server sharing the live database can pick up and send its waiting emails.
+**5. Resend**: verify your domain. Add a webhook to `<server>/api/webhooks/resend` for `email.sent`, `email.delivered`, `email.bounced`, `email.failed` and `email.suppressed`, and put its signing secret in `RESEND_WEBHOOK_SECRET`.
 
-**Resend**: verify your domain, then add a webhook to `<server>/api/webhooks/resend` for `email.sent`, `email.delivered`, `email.bounced`, `email.failed` and `email.suppressed`. Put its signing secret in `RESEND_WEBHOOK_SECRET`.
+**6. Sentry**: keeps the server's logs, and emails you when an error occurs or a service goes down.
 
-**Check after deploying**: sign in, then look at Supabase > Logs > Auth. The address shown should be yours, not the server host's. Rate limits read it from the `x-real-ip` header.
+- Create an **Express** project and put its DSN in `SENTRY_DSN` on Brimble only.
+- Add an alert that emails you when **an event or issue activity is captured**.
+- Add an uptime monitor on `<server>/health`, and connect it to the alert.
 
 ## Brief
 
