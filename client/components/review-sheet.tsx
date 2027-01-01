@@ -6,7 +6,7 @@ import { type Proposal } from "@/lib/contracts/proposal";
 import { type Review } from "@/lib/contracts/review";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CheckCheck, MessageSquare, Quote, Undo2, UserRoundPlus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormError } from "@/components/form-error";
 import { Loading } from "@/components/loading";
@@ -40,6 +40,8 @@ export function ReviewSheet({ proposal }: { proposal: Proposal }) {
   const queries = useQueryClient();
   const path = `/api/proposals/${proposal.id}/review`;
   const [open, setOpen] = useState(false);
+  // A reviewer reads and highlights the proposal while deciding, so their panel leaves the page usable.
+  const [beside, setBeside] = useState(false);
   const [approving, setApproving] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const review = useQuery({ queryKey: ["proposals", "review", proposal.id], queryFn: () => api<Review>(path) });
@@ -74,7 +76,15 @@ export function ReviewSheet({ proposal }: { proposal: Proposal }) {
   };
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <Sheet
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setBeside(myTurn);
+        setOpen(next);
+      }}
+      modal={!beside}
+      disablePointerDismissal={beside}
+    >
       <SheetTrigger
         render={
           <Button variant={submitting || myTurn ? "default" : "outline"} size="sm">
@@ -82,7 +92,7 @@ export function ReviewSheet({ proposal }: { proposal: Proposal }) {
           </Button>
         }
       />
-      <SheetContent className="w-full gap-0 overflow-y-auto">
+      <SheetContent overlay={!beside} data-quoting={beside || undefined} className={cn("w-full gap-0 overflow-y-auto", beside && "select-none")}>
         <SheetHeader className="border-b">
           <SheetTitle>{label}</SheetTitle>
           <SheetDescription>
@@ -139,7 +149,7 @@ export function ReviewSheet({ proposal }: { proposal: Proposal }) {
                     <Textarea
                       rows={4}
                       maxLength={MAX_COMMENT}
-                      placeholder="Needed to request changes. Highlight a passage in the proposal to quote it here."
+                      placeholder="Needed to request changes."
                       value={comment}
                       onChange={(e) => setComment(e.target.value)}
                     />
@@ -218,20 +228,37 @@ export function ReviewSheet({ proposal }: { proposal: Proposal }) {
   );
 }
 
+/** What is highlighted in the proposal now; empty for a highlight anywhere else. */
+function highlighted() {
+  const selection = window.getSelection();
+  const text = selection?.toString().trim() ?? "";
+  const inside = selection?.anchorNode?.parentElement?.closest(".proposal-doc");
+  return inside && text.length > 3 ? text.slice(0, MAX_COMMENT - 40) : "";
+}
+
 /** Pulls whatever the reviewer highlighted in the proposal into their comment, as a quote. */
 function QuoteIntoComment({ onQuote }: { onQuote: (text: string) => void }) {
-  const [picked, setPicked] = useState("");
-  // The sheet sits over the document, so the selection is read as the button is reached for.
-  const look = () => {
-    const text = window.getSelection()?.toString().trim() ?? "";
-    setPicked(text.length > 3 ? text.slice(0, MAX_COMMENT - 40) : "");
-  };
+  const [picked, setPicked] = useState(highlighted);
+  // Kept after the highlight is gone, since pressing anything else on the page clears it.
+  useEffect(() => {
+    const look = () => setPicked((was) => highlighted() || was);
+    document.addEventListener("selectionchange", look);
+    return () => document.removeEventListener("selectionchange", look);
+  }, []);
   return (
-    <div onPointerEnter={look} onFocus={look}>
-      <Button variant="outline" size="sm" disabled={!picked} onClick={() => onQuote(`> ${picked}\n`)}>
+    <div className="grid justify-items-start gap-1">
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={!picked}
+        onClick={() => {
+          onQuote(`> ${picked}\n`);
+          setPicked("");
+        }}
+      >
         <Quote /> Quote the highlighted text
       </Button>
-      {!picked && <p className="mt-1 text-xs text-muted-foreground">Highlight a passage in the proposal behind this panel, then come back here.</p>}
+      <p className="line-clamp-2 text-xs text-muted-foreground">{picked ? `"${picked}"` : "Highlight a passage in the proposal to quote it here."}</p>
     </div>
   );
 }

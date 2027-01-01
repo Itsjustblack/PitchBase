@@ -77,13 +77,15 @@ function FunnelChart({ funnel }: { funnel: DashboardReport["funnel"] }) {
 }
 
 function Stat({ label, median, unit }: { label: string; median: Median; unit: string }) {
+  // Under an hour would round to 0.0, so it is given in minutes.
+  const minutes = median && unit === "hours" && median.value < 1;
   return (
     <div className="grid gap-1">
       <p className="text-sm text-muted-foreground">{label}</p>
       {median ? (
         <>
           <p className="font-mono text-2xl tabular-nums">
-            {median.value.toFixed(1)} <span className="text-sm font-sans text-muted-foreground">{unit}</span>
+            {minutes ? Math.max(1, Math.round(median.value * 60)) : median.value.toFixed(1)} <span className="text-sm font-sans text-muted-foreground">{minutes ? "min" : unit}</span>
           </p>
           <p className="text-xs text-muted-foreground">
             across {median.sampleSize} proposal{median.sampleSize === 1 ? "" : "s"}
