@@ -11,6 +11,7 @@ afterAll(() => t.close());
 beforeEach(async () => {
   // Creating a proposal starts a draft; this one never answers.
   t.claude.reply = () => new Promise(() => {});
+  await t.db.notice.deleteMany();
   await t.db.activityEntry.deleteMany();
   await t.db.draft.deleteMany();
   await t.db.proposalVersion.deleteMany();
@@ -74,6 +75,18 @@ describe("inviting", () => {
     t.mail.failWith = null;
     expect((await resend((await member("new@example.com")).id)).status).toBe(204);
     expect(t.mail.sent).toHaveLength(1);
+  });
+
+  it("tells every admin once a day when an invite does not go out, and nobody else", async () => {
+    const other = await t.addUser("admin");
+    const seller = await t.addUser("salesperson");
+    t.mail.failWith = { name: "invalid_api_key", message: "API key is invalid.", statusCode: 401 };
+    await invite("new@example.com");
+    await resend((await member("new@example.com")).id);
+    const notices = await t.db.notice.findMany({ where: { path: "/team" } });
+    expect(notices.map((n) => n.userId).sort()).toEqual([admin.id, other.id].sort());
+    expect(notices[0]!.message).toContain("new@example.com is on the list, but the invite email did not go out");
+    expect(notices.some((n) => n.userId === seller.id)).toBe(false);
   });
 
   it("sends again on Resend, but not twice within a minute", async () => {

@@ -3,11 +3,14 @@ import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { promisify } from "node:util";
+import Anthropic from "@anthropic-ai/sdk";
 import * as Sentry from "@sentry/node";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { log } from "@/core/logger";
 import { flushReports, startSentry } from "@/core/monitoring";
+import { call } from "@/services/drafting/write";
 import { sendEmail } from "@/services/sending/send-email";
 import { startSending } from "@/workers/send-emails";
 import { testApp } from "./app";
@@ -155,6 +158,37 @@ describe("what Sentry is told", () => {
     expect(all.filter((report) => report.includes("gave up on a client email"))).toHaveLength(1);
     // The alert email fails too here, which is its own report.
     for (const secret of SECRETS) expect(all.join()).not.toContain(secret);
+  });
+
+  it.each([
+    ["a refused key", 401, "claude refused the key", "claude call failed"],
+    ["a key without permission", 403, "claude refused the key", "claude call failed"],
+    ["an overloaded Claude", 529, "claude call failed", "claude refused the key"],
+    ["a Claude that cannot be reached", undefined, "claude call failed", "claude refused the key"],
+  ])("reports %s once an hour, with nothing private", async (_name, status, expected, other) => {
+    const error = Anthropic.APIError.generate(status, { error: { message: SECRETS.join(" ") } }, SECRETS.join(" "), new Headers({ "x-note": "token-abc.def" }));
+    const ask = () => call(() => Promise.reject(error), "draft", SECRETS[1]!, z.object({}), SECRETS[0]!);
+    for (let i = 0; i < 3; i++) await ask();
+    const all = await reports();
+    expect(all).toHaveLength(1);
+    expect(all[0]).toContain(expected);
+    expect(all[0]).not.toContain(other);
+    for (const secret of SECRETS) expect(all[0] + (await logs())).not.toContain(secret);
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 61 * 60_000);
+    await ask();
+    expect(await reports()).toHaveLength(2);
+  });
+
+  it("reports a refused invite email with why, and nothing private", async () => {
+    t.mail.failWith = { name: "invalid_api_key", message: SECRETS.join(" "), statusCode: 401 };
+    const res = await request(t.app).post("/api/team").set(admin.header).send({ email: "client@secret.example", role: "salesperson" });
+    expect(res.status).toBe(502);
+    const all = await reports();
+    const invites = all.filter((report) => report.includes("invite email was refused"));
+    expect(invites).toHaveLength(1);
+    expect(invites[0]).toContain("invalid_api_key");
+    for (const secret of SECRETS) expect(all.join() + (await logs())).not.toContain(secret);
   });
 
   it("reports an error in the background worker", async () => {
