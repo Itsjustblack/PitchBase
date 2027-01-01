@@ -143,6 +143,92 @@ describe("drafting a proposal", () => {
   });
 });
 
+describe("regenerating the whole proposal", () => {
+  const again = (requestKey: string = randomUUID(), user: User = seller) => request(t.app).post(url()).set(user.header).send({ requestKey, replace: true });
+  const better = { scope: "We will link your 3 shops to your stock system.", approach: "We begin with the busiest shop." };
+  const versions = async () => (await request(t.app).get(`/api/proposals/${id}/versions`).set(seller.header)).body.versions;
+
+  it("replaces the text and keeps the old text in the history", async () => {
+    await draft();
+    const old = await shown("scope");
+    t.claude.reply = () => answer(better);
+    expect((await again()).status).toBe(204);
+    expect(await shown("scope")).toBe(better.scope);
+    expect(await shown("approach")).toContain(better.approach);
+    expect(await view()).toMatchObject({ status: "ready", version: 3, section: null });
+    const [latest] = await versions();
+    // Only what changed is listed.
+    expect(latest.changes.map((c: { section: string }) => c.section)).toEqual(["Project scope", "Recommended approach"]);
+    expect(latest.changes[0]).toMatchObject({ by: "ai", before: old, after: better.scope });
+    expect((await calls()).map((c) => c.purpose)).toEqual(["draft", "regenerate"]);
+  });
+
+  it("writes over a section edited by hand, but keeps hand edits to sections Claude does not write", async () => {
+    await draft();
+    const content = (await t.db.draft.findUniqueOrThrow({ where: { proposalId: id } })).content as { texts: object };
+    const texts = { ...content.texts, approach: "My own approach.", deliverables: "My own list.", pricing: "My price words: {{price}}" };
+    await t.db.draft.update({ where: { proposalId: id }, data: { content: { ...content, texts } } });
+    await again();
+    expect(await shown("approach")).toContain("We start with one shop");
+    expect(await shown("deliverables")).toContain("A weekly report");
+    expect(await shown("pricing")).toBe("My price words: $50,000");
+  });
+
+  it("leaves the old text until the new one is ready, and when it fails", async () => {
+    await draft();
+    const old = (await view()).content;
+    const release = hold("not json");
+    const running = start(again());
+    await asked(2);
+    expect(await view()).toMatchObject({ status: "drafting", section: null, content: old });
+    release();
+    await running;
+    expect(await view()).toMatchObject({ status: "failed", content: old, version: 2 });
+    t.claude.reply = () => answer(better);
+    await again();
+    expect(await view()).toMatchObject({ status: "ready", error: "" });
+  });
+
+  it("keeps all the old text when a section fails the number check twice", async () => {
+    await draft();
+    const old = (await view()).content;
+    t.claude.reply = () => answer({ ...better, deliverables: "- 99 reports" });
+    await again();
+    expect(await view()).toMatchObject({ status: "failed", content: old, error: expect.stringContaining("Deliverables") });
+  });
+
+  it.each(["approved", "failed"] as const)("returns a %s proposal to Draft", async (stage) => {
+    await draft();
+    await t.db.proposal.update({ where: { id }, data: { stage, approvedAt: new Date() } });
+    expect((await again()).status).toBe(204);
+    expect(await t.db.proposal.findUniqueOrThrow({ where: { id } })).toMatchObject({ stage: "draft", approvedAt: null });
+    expect(await actions()).toContain("returned_to_draft");
+  });
+
+  it("is refused in review, once sent, to anyone else, with new text waiting, and with nothing drafted", async () => {
+    expect((await again()).status).toBe(409);
+    await draft();
+    for (const role of ["salesperson", "admin"] as const) expect((await again(randomUUID(), await t.addUser(role))).status).toBe(403);
+    for (const stage of ["in_review", "sending", "delivered"] as const) {
+      await t.db.proposal.update({ where: { id }, data: { stage } });
+      expect((await again()).status).toBe(409);
+    }
+    await t.db.proposal.update({ where: { id }, data: { stage: "draft" } });
+    t.claude.reply = fresh;
+    await regenerate("scope");
+    expect((await again()).status).toBe(409);
+    expect(t.claude.calls).toHaveLength(2);
+  });
+
+  it("makes one call for a double click", async () => {
+    await draft();
+    const key = randomUUID();
+    await Promise.all([again(key), again(key)]);
+    expect((await again(key)).status).toBe(204);
+    expect(t.claude.calls).toHaveLength(2);
+  });
+});
+
 describe("supporting material", () => {
   const add = (over: object) =>
     t.db.material.create({ data: { proposalId: id, requestKey: randomUUID(), addedById: seller.id, kind: "CLIENT_INFO", status: "ready", name: "note", text: "", ...over } });

@@ -18,6 +18,7 @@ export const DraftMessages = {
   REPLY_CUT_OFF: "Claude's reply was cut off.",
   REPLY_UNREADABLE: "Claude's reply could not be read.",
   wrongNumbers: (numbers: string) => `The new text had numbers that do not match your details (${numbers}), so the old text was kept.`,
+  wrongSections: (sections: string) => `Claude's new text had numbers that do not match your details (${sections}), so the old text was kept.`,
   STOPPED_PROPOSAL_CHANGED: "Stopped because the proposal changed.",
   STOPPED_TOO_LONG: "Stopped because it took too long.",
 } as const;
