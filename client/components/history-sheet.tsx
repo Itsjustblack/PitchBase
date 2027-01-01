@@ -10,7 +10,7 @@ import { Loading } from "@/components/loading";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
 const BY: Record<VersionChange["by"], string> = { ai: "Written by Claude", hand: "Edited by hand", form: "Form change" };
 
@@ -50,7 +50,7 @@ export function HistorySheet({ proposal }: { proposal: Proposal }) {
         />
         <TooltipContent>History</TooltipContent>
       </Tooltip>
-      <SheetContent className="w-full gap-0 overflow-y-auto">
+      <SheetContent className="w-full gap-0">
         <SheetHeader className="border-b">
           {one ? (
             <>
@@ -70,7 +70,7 @@ export function HistorySheet({ proposal }: { proposal: Proposal }) {
           )}
         </SheetHeader>
 
-        <div className="grid gap-3 p-4">
+        <SheetBody className="grid content-start gap-3 p-4">
           <FormError message={history.error?.message} />
           {!versions && !history.error && <Loading />}
           {versions?.length === 0 && <p className="text-sm text-muted-foreground">No versions yet.</p>}
@@ -118,7 +118,7 @@ export function HistorySheet({ proposal }: { proposal: Proposal }) {
                 ))}
             </>
           )}
-        </div>
+        </SheetBody>
       </SheetContent>
     </Sheet>
   );

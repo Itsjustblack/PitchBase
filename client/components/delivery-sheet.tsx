@@ -12,7 +12,7 @@ import { CopyButton } from "@/components/copy-button";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/me";
@@ -99,13 +99,13 @@ export function DeliverySheet({ proposal }: { proposal: Proposal }) {
         <TooltipContent>Delivery</TooltipContent>
       </Tooltip>
 
-      <SheetContent className="w-full gap-0 overflow-y-auto">
+      <SheetContent className="w-full gap-0">
         <SheetHeader className="border-b">
           <SheetTitle>Delivery</SheetTitle>
           <SheetDescription>The client&apos;s link and the last email we sent.</SheetDescription>
         </SheetHeader>
 
-        <div className="grid gap-5 p-4">
+        <SheetBody className="grid content-start gap-5 p-4">
           <FormError message={(state.error ?? link.error ?? turn.error ?? resend.error)?.message} />
 
           {url && (
@@ -157,7 +157,7 @@ export function DeliverySheet({ proposal }: { proposal: Proposal }) {
               </Button>
             </section>
           )}
-        </div>
+        </SheetBody>
 
         <ConfirmDialog
           open={closing}

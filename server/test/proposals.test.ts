@@ -173,7 +173,7 @@ describe("creating a proposal", () => {
     const existing = (body: object) => request(t.app).post("/api/proposals/existing").set(colleague.header).send({ title: "Stock Link", ...body });
     for (const body of [{ clientEmail: " ada@ACME.example", company: "Other" }, { clientEmail: "", company: "acme foods " }]) {
       const res = await existing(body);
-      expect(res.body.proposals).toEqual([{ id: expect.any(String), clientName: "Ada Obi", company: "Acme Foods", stage: "draft" }]);
+      expect(res.body.proposals).toEqual([{ id: expect.any(String), clientName: "Ada Obi", company: "Acme Foods", stage: "draft", ownerName: "Test salesperson", ownerRevoked: false }]);
     }
     expect((await existing({ clientEmail: "", company: "" })).body.proposals).toEqual([]);
     expect((await existing({ clientEmail: "bo@other.example", company: "Acme" })).body.proposals).toEqual([]);
@@ -209,12 +209,12 @@ describe("two proposals for one client", () => {
 });
 
 describe("who sees what", () => {
-  it("gives a salesperson only name, company and stage of a colleague's proposal", async () => {
+  it("gives a salesperson only the client, company, stage and owner's name of a colleague's proposal", async () => {
     const colleague = await t.addUser("salesperson");
     const { body } = await create(colleague);
     const res = await list(seller);
-    expect(res.body.proposals).toEqual([{ id: body.id, clientName: "Ada Obi", company: "Acme Foods", stage: "draft" }]);
-    expect(res.text).not.toMatch(/example|50,000|Test salesperson|Order/);
+    expect(res.body.proposals).toEqual([{ id: body.id, clientName: "Ada Obi", company: "Acme Foods", stage: "draft", ownerName: "Test salesperson", ownerRevoked: false }]);
+    expect(res.text).not.toMatch(/example|50,000|Order/);
     expect(res.body.cards).toEqual({ drafts: 0, failed: 0, review: 0 });
     const opened = await open(seller, body.id);
     expect(opened.status).toBe(403);

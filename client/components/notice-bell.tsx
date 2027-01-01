@@ -7,7 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/form-error";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Loading } from "@/components/loading";
 import { useNotices, type NoticeList } from "@/lib/notices";
 import { playNoticeChime } from "@/lib/notice-sound";
@@ -73,7 +73,7 @@ export function NoticeBell() {
           </Button>
         }
       />
-      <SheetContent className="w-full gap-0 overflow-y-auto">
+      <SheetContent className="w-full gap-0">
         <SheetHeader className="flex-row items-center justify-between border-b">
           <div className="grid gap-0.5">
             <SheetTitle>Notices</SheetTitle>
@@ -86,7 +86,7 @@ export function NoticeBell() {
           )}
         </SheetHeader>
 
-        <div className="grid gap-3 p-4">
+        <SheetBody className="grid content-start gap-3 p-4">
           <FormError message={notices.error?.message} />
           {notices.isPending && <Loading />}
           {list?.length === 0 && <p className="text-sm text-muted-foreground">You have no notices.</p>}
@@ -115,7 +115,7 @@ export function NoticeBell() {
               ))}
             </ul>
           )}
-        </div>
+        </SheetBody>
       </SheetContent>
     </Sheet>
   );

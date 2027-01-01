@@ -102,7 +102,7 @@ export default function Proposals() {
             </TableHeader>
             <TableBody>
               {list.data.proposals.map((p) => {
-                // A row with no owner is a colleague's: only a finished one opens, as the client would see it.
+                // A row with no ownerId is a colleague's: only a finished one opens, as the client would see it.
                 const opens = p.ownerId || (!archived && CLIENT_VIEW_STAGES.includes(p.stage));
                 return (
                   <TableRow key={p.id} className="relative">
@@ -121,7 +121,7 @@ export default function Proposals() {
                     </TableCell>
                     <TableCell className="hidden px-4 py-3 wrap-anywhere whitespace-normal text-muted-foreground sm:table-cell">{p.clientName}</TableCell>
                     <TableCell className="hidden px-4 py-3 wrap-anywhere whitespace-normal text-muted-foreground md:table-cell">
-                      {p.ownerName ?? "-"} {p.ownerRevoked && <span className="text-destructive">revoked</span>}
+                      {p.ownerName || "-"} {p.ownerRevoked && <span className="text-destructive">revoked</span>}
                     </TableCell>
                     <TableCell className="px-4 py-3 text-right">
                       <StageBadge stage={p.stage} />
