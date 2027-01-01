@@ -52,7 +52,11 @@ const wording = {
   approach: "We start with one shop, then add the rest. The price of 50k covers it.",
   deliverables: "- Order sync\n- A weekly report",
 };
-const answer = (over: object = {}) => JSON.stringify({ ...wording, ...over });
+const introOf = ({ needs, goals } = wording) => `${needs}\n\nThis will ${goals}`;
+const answer = (over: object = {}) => {
+  const { needs, goals, ...rest } = { ...wording, ...over };
+  return JSON.stringify({ introduction: introOf({ ...wording, needs, goals }), ...rest });
+};
 
 const url = (path = "", proposalId = id) => `/api/proposals/${proposalId}/draft${path}`;
 const draft = (user: User = seller, requestKey: string = randomUUID()) => request(t.app).post(url()).set(user.header).send({ requestKey });
@@ -63,6 +67,12 @@ const decide = async (action: "keep" | "discard", key: string) => {
   return request(t.app).post(url(`/${action}`)).set(seller.header).send({ key, version });
 };
 const view = async (user: User = seller) => (await request(t.app).get(url()).set(user.header)).body;
+/** One section as the client reads it. */
+const shown = async (key: string) => {
+  const { blocks } = (await request(t.app).get(`/api/proposals/${id}/client-view`).set(seller.header)).body;
+  const { lead, body, after } = blocks.find((b: { key: string }) => b.key === key);
+  return [lead, body, after].filter(Boolean).join("\n\n");
+};
 const lastPrompt = () => t.claude.calls.at(-1)!.messages[0]!.content as string;
 const fresh = () => rewritten(lastPrompt(), "A fresh take.");
 const calls = () => t.db.aiCall.findMany({ orderBy: { at: "asc" } });
@@ -92,7 +102,17 @@ describe("drafting a proposal", () => {
       error: "",
       version: 2,
       checkApproach: false,
-      content: { introduction: { needs: wording.needs, goals: wording.goals }, scope: wording.scope, approach: wording.approach, deliverables: wording.deliverables },
+      content: {
+        introduction: null,
+        scope: null,
+        approach: wording.approach,
+        deliverables: wording.deliverables,
+        // The form's own words are in slots, so nobody can change them by hand.
+        texts: {
+          introduction: "Stop copying orders by {{Needs|hand}}.\n\nThis will {{Goals|cut order entry time by 50%}}.",
+          scope: "We will connect your {{Project scope|3 shops}} to your {{Project scope|stock system}}.",
+        },
+      },
       suggestion: null,
       // 1,000 tokens in at $2 a million, 2,000 out at $10 (the draft model, Sonnet).
       costUsd: 0.022,
@@ -159,7 +179,7 @@ describe("supporting material", () => {
     t.claude.reply = () => answer({ needs: "Handle 40 orders a day.", approach: "Save 900 hours." });
     await draft();
     const { content } = await view();
-    expect(content.introduction.needs).toBe("Handle 40 orders a day.");
+    expect(await shown("introduction")).toContain("Handle 40 orders a day.");
     expect(content.approach).toBeNull();
     expect(prompt(1)).toContain("do not use them: 900.");
   });
@@ -172,7 +192,7 @@ describe("the number check", () => {
     expect(t.claude.calls).toHaveLength(2);
     expect(prompt(1)).toContain("do not use them: 14.");
     expect(prompt(1)).toContain("so keep them: 3.");
-    expect((await view()).content.scope).toBe(wording.scope);
+    expect(await shown("scope")).toBe(wording.scope);
     expect((await calls()).map((c) => c.outcome)).toEqual(["number_check", "ok"]);
     expect((await view()).costUsd).toBe(0.044);
   });
@@ -184,7 +204,8 @@ describe("the number check", () => {
     expect(t.claude.calls).toHaveLength(2);
     const { status, content } = await view();
     expect(status).toBe("ready");
-    expect(content).toEqual({ introduction: null, scope: wording.scope, approach: null, deliverables: null });
+    expect(content).toEqual({ introduction: null, scope: null, approach: null, deliverables: null, texts: { scope: expect.stringContaining("We will connect") } });
+    expect(await shown("introduction")).toContain(form.needs);
   });
 
   it("keeps the first reply's good sections if the second call fails", async () => {
@@ -193,7 +214,7 @@ describe("the number check", () => {
       return answer({ approach: "Done in 9 days." });
     };
     await draft();
-    expect(await view()).toMatchObject({ status: "ready", content: { scope: wording.scope, approach: null } });
+    expect(await view()).toMatchObject({ status: "ready", content: { texts: { scope: expect.stringContaining("We will connect") }, approach: null } });
     expect((await calls()).map((c) => c.outcome)).toEqual(["number_check", "error"]);
   });
 
@@ -272,7 +293,7 @@ describe("archiving while Claude is writing", () => {
     release();
     expect((await retry).status).toBe(204);
     await request(t.app).post(`/api/proposals/${id}/restore`).set(admin.header);
-    expect(await view()).toMatchObject({ status: "ready", version: 3, content: { scope: wording.scope } });
+    expect(await view()).toMatchObject({ status: "ready", version: 3, content: { texts: { scope: expect.stringContaining("We will connect") } } });
     const { versions } = (await request(t.app).get(`/api/proposals/${id}/versions`).set(seller.header)).body;
     expect(versions.map((v: { number: number }) => v.number)).toEqual([3, 2]);
   });
@@ -311,7 +332,7 @@ describe("one click, one call", () => {
     expect((await draft()).status).toBe(204);
     release();
     await first;
-    expect((await view()).content.scope).toBe("New: connect 3 shops.");
+    expect(await shown("scope")).toBe("New: connect 3 shops.");
     // Both calls are paid for, so both are recorded.
     expect(await calls()).toHaveLength(2);
     expect((await t.db.proposal.findUniqueOrThrow({ where: { id } })).version).toBe(2);
@@ -330,7 +351,7 @@ describe("one click, one call", () => {
     expect(await view()).toMatchObject({ status: "drafting", content: null });
     releaseNew();
     await second;
-    expect((await view()).content.scope).toBe("New: connect 3 shops.");
+    expect(await shown("scope")).toBe("New: connect 3 shops.");
   });
 
   it("retries a failed save without calling Claude again", async () => {
@@ -350,8 +371,20 @@ describe("one click, one call", () => {
 describe("regenerating a section", () => {
   beforeEach(async () => {
     await draft();
+    // Saved before Claude wrote the first two sections whole.
+    await t.db.draft.updateMany({ data: { content: { introduction: { needs: wording.needs, goals: wording.goals }, scope: wording.scope, approach: wording.approach, deliverables: wording.deliverables } } });
     t.claude.calls.length = 0;
     t.claude.reply = fresh;
+  });
+
+  it("gives a whole introduction, scope or approach its set shape, and leaves the others theirs", async () => {
+    for (const section of ["introduction", "scope", "approach"]) {
+      await regenerate(section);
+      expect(lastPrompt()).toContain(`the shape described for ${section} under Parts`);
+      await decide("discard", (await view()).suggestion.key);
+    }
+    await regenerate("deliverables");
+    expect(lastPrompt()).toContain("Keep its paragraphs and lists in the same order.");
   });
 
   it("waits to be kept, and changes only that section", async () => {

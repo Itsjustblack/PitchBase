@@ -33,7 +33,7 @@ export function PublicProposal() {
 
   // Names the saved PDF after the proposal.
   useEffect(() => {
-    if (doc) document.title = `${doc.title} - Pitch Base`;
+    if (doc) document.title = `${doc.title} - PitchBase`;
   }, [doc]);
 
   return (
@@ -42,7 +42,7 @@ export function PublicProposal() {
         <header className="flex items-center justify-between gap-3">
           <p className="flex items-center gap-2.5 font-semibold">
             <span className="flex size-8 items-center justify-center border border-current font-mono text-sm">P</span>
-            Pitch Base
+            PitchBase
           </p>
           {doc && !gone && (
             <Button className="print:hidden" onClick={() => window.print()}>

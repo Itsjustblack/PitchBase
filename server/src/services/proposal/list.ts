@@ -21,8 +21,11 @@ export async function listProposals(db: Db, user: Me, query: unknown): Promise<P
   // Archived ones, and failed asked for, are a salesperson's own work only.
   if ((archived || stage === "failed") && user.role === "salesperson") where.ownerId = user.id;
   if (stage) where.stage = stage;
-  // Name and company only, so a search cannot reveal what a colleague's row hides.
-  if (search) where.OR = [{ clientName: { contains: literal(search), mode: "insensitive" } }, { company: { contains: literal(search), mode: "insensitive" } }];
+  if (search) {
+    const contains = { contains: literal(search), mode: "insensitive" } as const;
+    // A salesperson searches titles on their own work only, so a search cannot reveal what a colleague's row hides.
+    where.OR = [{ clientName: contains }, { company: contains }, { title: contains, ...(user.role === "salesperson" && { ownerId: user.id }) }];
+  }
 
   // A salesperson's cards count their own work; an admin's count everyone's.
   const mine: Prisma.ProposalWhereInput = { archivedAt: null, ownerId: user.role === "salesperson" ? user.id : undefined };

@@ -22,7 +22,7 @@ beforeEach(async () => {
   await t.db.material.deleteMany();
   await t.db.proposal.deleteMany();
   t.claude.calls.length = 0;
-  t.claude.reply = () => JSON.stringify(wording);
+  t.claude.reply = () => JSON.stringify({ introduction: `${wording.needs}\n\nThis will ${wording.goals}`, scope: wording.scope, approach: wording.approach, deliverables: wording.deliverables });
   seller = await t.addUser("salesperson");
   id = await newProposal(seller);
 });
@@ -60,6 +60,11 @@ const post = (path: string, body: object, user: User = seller) => request(t.app)
 const put = (path: string, body: object, user: User = seller) => request(t.app).put(`/api${path}`).set(user.header).send(body);
 
 const draft = () => post(`/proposals/${id}/draft`, { requestKey: randomUUID() });
+/** A draft saved before Claude wrote the first two sections whole. */
+const olderDraft = async () => {
+  await draft();
+  await t.db.draft.update({ where: { proposalId: id }, data: { content: { introduction: { needs: wording.needs, goals: wording.goals }, scope: wording.scope, approach: wording.approach, deliverables: wording.deliverables } } });
+};
 const view = async () => (await get(`/proposals/${id}/draft`)).body;
 const open = async () => (await get(`/proposals/${id}`)).body;
 const versions = async () => (await get(`/proposals/${id}/versions`)).body.versions;
@@ -71,7 +76,7 @@ const change = async (section: BlockKey, from: string, to: string) => save({ ver
 const setStage = (stage: "approved" | "failed" | "in_review" | "sending" | "delivered") => t.db.proposal.update({ where: { id }, data: { stage } });
 
 describe("editing the text by hand", () => {
-  beforeEach(draft);
+  beforeEach(olderDraft);
 
   it("saves the change as one version with its comment", async () => {
     const res = await edit("scope", "We connect all your shops.", { comment: "Shorter" });
@@ -186,7 +191,7 @@ describe("editing the text by hand", () => {
 });
 
 describe("the full stop after the goals", () => {
-  beforeEach(draft);
+  beforeEach(olderDraft);
   const closing = async () => (await get(`/proposals/${id}/client-view`)).body.blocks[0].after as string;
   const lead = "We are excited about the opportunity to support you and believe this solution will help";
 
@@ -221,7 +226,7 @@ describe("AI results in the history", () => {
     return post(`/proposals/${id}/draft/keep`, { key: now.suggestion.key, version: version ?? now.version });
   };
   beforeEach(async () => {
-    await draft();
+    await olderDraft();
     t.claude.reply = () => rewritten(t.claude.calls.at(-1)!.messages[0]!.content as string, "A fresh take.");
   });
 
@@ -282,9 +287,10 @@ describe("changing the form", () => {
   ] as const)("drops Claude's outdated wording for %o and shows the form text", async (over, part, label) => {
     expect((await save(over)).status).toBe(204);
     const now = await content();
-    expect(now[part]).toBeNull();
+    const has = (key: string) => !!(now.texts?.[key] ?? now[key]);
+    expect(has(part)).toBe(false);
     // The other sections keep their wording.
-    for (const other of ["introduction", "scope", "deliverables"].filter((p) => p !== part)) expect(now[other]).not.toBeNull();
+    for (const other of ["introduction", "scope", "deliverables"].filter((p) => p !== part)) expect(has(other)).toBe(true);
     expect(now.approach).toBe(wording.approach);
     expect((await view()).checkApproach).toBe(true);
     const [latest] = await versions();
@@ -301,10 +307,18 @@ describe("changing the form", () => {
   });
 
   it("drops wording that still names the old company", async () => {
-    await t.db.draft.update({ where: { proposalId: id }, data: { content: { ...(await content()), scope: "Acme Foods gets 3 shops connected." } } });
+    await t.db.draft.update({ where: { proposalId: id }, data: { content: { ...(await content()), texts: undefined, scope: "Acme Foods gets 3 shops connected." } } });
     await save({ company: "Zed Ltd" });
     expect((await content()).scope).toBeNull();
     expect((await content()).deliverables).toBe(wording.deliverables);
+  });
+
+  it("keeps the title out of the wording: a new one changes the heading alone", async () => {
+    const before = await content();
+    expect((await save({ title: "Order Sync" })).status).toBe(204);
+    expect(await content()).toEqual(before);
+    expect((await view()).checkApproach).toBe(false);
+    expect((await get(`/proposals/${id}/client-view`)).body).toMatchObject({ title: "Order Sync", preparedBy: "Prepared for Ada Obi by Test salesperson" });
   });
 
   it("drops a whole section edited by hand once its form field changes", async () => {

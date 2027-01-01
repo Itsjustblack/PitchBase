@@ -62,4 +62,4 @@ Warm regards,
 
 {{salesperson_name}}
 
-Pitch Base
+PitchBase

@@ -248,7 +248,7 @@ function Steps() {
                     <span className="font-medium text-foreground">A proposal for this client already exists.</span>
                     {warning.proposals.map((p) => (
                       <span key={p.id} className="flex flex-wrap items-center gap-2">
-                        {p.company}, {p.clientName} <StageBadge stage={p.stage} />
+                        {[p.company, p.clientName, p.title].filter(Boolean).join(", ")} <StageBadge stage={p.stage} />
                       </span>
                     ))}
                   </AlertDescription>

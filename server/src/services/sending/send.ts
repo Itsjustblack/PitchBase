@@ -35,7 +35,7 @@ function record(db: Db, clientUrl: string, user: Me, id: string, version: number
     if (problem) throw new HttpError(409, problem);
 
     const link = await clientLink(tx, clientUrl, id);
-    const { clientName, company, clientEmail: to } = proposal;
+    const { clientName, company, title, clientEmail: to } = proposal;
     const recipient = overrideTo || to;
     // Approved is the first send; Delivered or Failed means it already went out once.
     const resent = proposal.stage !== "approved";
@@ -49,7 +49,7 @@ function record(db: Db, clientUrl: string, user: Me, id: string, version: number
         replyTo: user.email,
         cc,
         salesperson: user.name,
-        ...clientEmail({ clientName, company, salesperson: user.name, link }),
+        ...clientEmail({ clientName, company, title, salesperson: user.name, link }),
       },
     });
     const moved = await tx.proposal.updateMany({ where: { id, version, stage: proposal.stage, ...notArchived }, data: { stage: "sending" } });

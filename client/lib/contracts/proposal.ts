@@ -52,6 +52,9 @@ const required = (max: number) =>
 const optional = (max: number) => text(max).refine((v) => !v || !isPlaceholder(v), "Give the real detail or leave it blank").default("");
 const described = required(5000).refine((v) => wordCount(v) >= 5, "Say more: at least 5 words");
 
+/** The longest a proposal title may be. */
+export const MAX_TITLE = 100;
+
 /** The intake form, checked the same way in the browser and on the server. */
 export const proposalSchema = z.object({
   clientName: required(200),
@@ -60,6 +63,7 @@ export const proposalSchema = z.object({
   jobTitle: optional(200),
   industry: optional(200),
   callDate: z.iso.date("Enter the date of the call").refine((v) => v <= today(), "The call date cannot be in the future"),
+  title: optional(MAX_TITLE),
   needs: described,
   goals: described,
   scope: described,
@@ -82,6 +86,7 @@ export type ProposalRow = {
   clientName: string;
   company: string;
   stage: Stage;
+  title?: string;
   ownerId?: string;
   ownerName?: string;
   ownerRevoked?: boolean;

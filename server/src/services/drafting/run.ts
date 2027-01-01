@@ -1,4 +1,4 @@
-import { BLOCK_LABELS, introText, RETRY_AFTER_MS, SECTION_LABELS, SECTIONS, type BlockKey } from "@/contracts/draft";
+import { BLOCK_LABELS, RETRY_AFTER_MS, SECTION_LABELS, SECTIONS, type BlockKey } from "@/contracts/draft";
 import { type ProposalForm } from "@/contracts/proposal";
 import { notArchived } from "@/services/proposal/access";
 import { logActivity } from "@/repository/activity";
@@ -109,15 +109,14 @@ export async function startDraft({ db, claude }: { db: Db; claude: Claude }, pro
     requestKey,
     actorId,
     async () => writeDraft(claude, await freshInput(db, id), recordCalls(db, { proposalId: id }, "draft")),
-    async (tx, { content, failed: sections }) => {
+    async (tx, { content, failed: sections, wording }) => {
       const data = { status: "ready" as const, content, checkApproach: false };
       const { count } = await tx.draft.updateMany({ where: latest(id, requestKey), data });
       if (!count) return;
       // Also when archived mid-run: the text is paid for, and needs its own version number.
       const { version } = await tx.proposal.update({ where: { id }, data: { version: { increment: 1 } }, select: { version: true } });
       const changes = SECTIONS.flatMap((section) => {
-        const value = content[section];
-        const after = !value ? "" : typeof value === "string" ? value : introText(value);
+        const after = wording[section];
         return after ? [{ section: SECTION_LABELS[section], by: "ai" as const, before: "", after }] : [];
       });
       await saveVersion(tx, { proposalId: id, number: version, actorId, changes });

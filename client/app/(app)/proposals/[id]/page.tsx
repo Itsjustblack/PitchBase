@@ -75,6 +75,7 @@ export default function ProposalPage() {
             <h1 className="text-2xl font-semibold tracking-tight">{p.company}</h1>
             {p.archived && <Badge variant="outline">Archived</Badge>}
             <StageBadge stage={p.stage} />
+            {p.title && <p className="w-full text-sm text-muted-foreground">{p.title}</p>}
           </span>
           {/* Icons only, so the row stays short; each one names itself on hover. */}
           <span className="flex flex-wrap items-center gap-2">

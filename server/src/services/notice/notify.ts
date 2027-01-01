@@ -54,8 +54,8 @@ function noticeEmail(to: string, message: string, link: string, body?: EmailBody
   const line = message.replace(/\s+/g, " ").trim();
   const intro = body?.intro ?? line;
   const facts = body?.facts ?? [];
-  const text = [intro, ...(facts.length ? [factLines(facts)] : []), `Open in Pitch Base: ${link}`, "Pitch Base"].join("\n\n");
+  const text = [intro, ...(facts.length ? [factLines(facts)] : []), `Open in PitchBase: ${link}`, "PitchBase"].join("\n\n");
   const factBlock = facts.length ? `<pre>${escapeHtml(factLines(facts))}</pre>` : "";
-  const html = `<p>${escapeHtml(intro)}</p>${factBlock}<p><a href="${escapeHtml(link)}">Open in Pitch Base</a></p>`;
+  const html = `<p>${escapeHtml(intro)}</p>${factBlock}<p><a href="${escapeHtml(link)}">Open in PitchBase</a></p>`;
   return { to, subject: body?.subject ?? line, html, text };
 }
