@@ -60,6 +60,16 @@
   }
 }
 
+/* A loading bar: writes itself from the left, rests, then fades. */
+@theme {
+  --animate-write: write 1.8s ease-out infinite backwards;
+  @keyframes write {
+    0% { transform: scaleX(0); opacity: 1; }
+    45%, 75% { transform: scaleX(1); opacity: 1; }
+    100% { transform: scaleX(1); opacity: 0; }
+  }
+}
+
 /* Small code-style label: table headings, card titles, captions. */
 @utility label-mono {
   font-family: var(--font-geist-mono), monospace;

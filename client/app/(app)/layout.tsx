@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { AppNav } from "@/components/app-nav";
-import { Loading } from "@/components/loading";
+import { LoadingScreen } from "@/components/loading";
 import { NoticeBell } from "@/components/notice-bell";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -52,7 +52,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       </main>
     );
 
-  if (!session || !me.data) return <Loading className="h-dvh" />;
+  if (!session || !me.data) return <LoadingScreen />;
 
   return (
     <MeContext.Provider value={me.data}>
