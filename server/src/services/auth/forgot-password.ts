@@ -11,7 +11,7 @@ async function sendPasswordLink({ auth, mail, clientUrl }: Deps, email: string) 
   link.hash = `token_hash=${encodeURIComponent(await auth.linkToken(email, "recovery"))}`;
   const { error } = await mail({
     to: email,
-    subject: "Set a new password for Pitch Base",
+    subject: "Set a new password for PitchBase",
     html: `<p><a href="${link}">Set a new password</a></p><p>The link works once and expires. If you did not ask for it, ignore this email.</p>`,
   });
   if (error) log.error({ error: safeError(error) }, "password email was not sent");

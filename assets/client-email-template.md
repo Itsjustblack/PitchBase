@@ -24,4 +24,4 @@ Best regards,
 
 {{salesperson_name}}
 
-Pitch Base
+PitchBase

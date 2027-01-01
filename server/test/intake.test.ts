@@ -40,7 +40,7 @@ const drafted = () => vi.waitFor(async () => expect(await t.db.draft.count({ whe
 const reading = (req: { system?: unknown }) => String(req.system).includes("notes of a sales call");
 const nothing = Object.fromEntries(NOTE_FIELDS.map((f) => [f, null]));
 const found = (over: object = {}) => JSON.stringify({ ...nothing, ...over });
-const wording = () => JSON.stringify({ needs: "n", goals: "g", scope: "s", approach: "a", deliverables: "d" });
+const wording = () => JSON.stringify({ introduction: "i", scope: "s", approach: "a", deliverables: "d" });
 
 const base = (formKey = key) => `/api/forms/${formKey}`;
 const paste = (text: string, over: object = {}, user = seller, formKey = key) =>
@@ -110,6 +110,16 @@ describe("reading the notes", () => {
     await paste(`We met on ${written} at their office.`);
     t.claude.reply = () => found({ callDate: "2026-03-21" });
     expect((await read()).body.found).toEqual({ callDate: "2026-03-21" });
+  });
+
+  it.each([
+    ["tidies", "Order  Sync Setup.", { title: "Order Sync Setup" }],
+    ["drops, for a number the notes do not hold,", "Connect 9 Shops", {}],
+    ["drops, for being too long,", "Order sync ".repeat(12), {}],
+  ])("%s a title Claude worded", async (_what, title, expected) => {
+    await paste("They want orders to reach the stock system without typing.");
+    t.claude.reply = () => found({ title });
+    expect((await read()).body.found).toEqual(expected);
   });
 
   it("does not let a budget become the price", async () => {

@@ -9,7 +9,7 @@ const complete = {
   REDIS_URL: "redis://localhost:6390",
   ANTHROPIC_API_KEY: "sk-ant-x",
   RESEND_API_KEY: "re_x",
-  EMAIL_FROM: "Pitch Base <proposals@example.com>",
+  EMAIL_FROM: "PitchBase <proposals@example.com>",
 };
 
 describe("environment", () => {

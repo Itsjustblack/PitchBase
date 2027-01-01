@@ -11,7 +11,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-	title: "Pitch Base",
+	title: "PitchBase",
 	description: "Draft, approve and send client proposals",
 };
 

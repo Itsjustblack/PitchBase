@@ -14,6 +14,7 @@ export const FORM_FIELDS: Record<keyof ProposalForm, { label: string; type?: str
   jobTitle: { label: "Job title (optional)" },
   industry: { label: "Industry (optional)" },
   callDate: { label: "Date of call", type: "date" },
+  title: { label: "Proposal title (optional)" },
   needs: { label: "Summary of needs", multiline: true },
   goals: { label: "Goals", multiline: true },
   scope: { label: "Scope", multiline: true },

@@ -30,7 +30,7 @@ beforeEach(async () => {
   t.mail.sent.length = 0;
   t.mail.failWith = null;
   t.claude.calls.length = 0;
-  t.claude.reply = () => JSON.stringify(wording);
+  t.claude.reply = () => JSON.stringify({ introduction: `${wording.needs}\n\nThis will ${wording.goals}`, scope: wording.scope, approach: wording.approach, deliverables: wording.deliverables });
   [owner, amy, ben] = [await t.addUser("salesperson"), await t.addUser("admin"), await t.addUser("admin")];
   id = await newProposal(owner);
   await post("/draft", { requestKey: randomUUID() });

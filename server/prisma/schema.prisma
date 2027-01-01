@@ -65,6 +65,8 @@ model Proposal {
   stage       ProposalStage @default(draft)
   /// Every save, approve and send must carry the current number.
   version     Int           @default(1)
+  /// Tells apart proposals for the same company; blank is allowed.
+  title       String        @default("")
   clientName  String        @map("client_name")
   clientEmail String        @map("client_email")
   company     String

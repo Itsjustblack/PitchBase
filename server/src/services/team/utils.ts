@@ -19,7 +19,7 @@ export async function sendInvite({ db, auth, mail, clientUrl }: Deps, actorId: s
     link.hash = `token_hash=${encodeURIComponent(await auth.linkToken(email, "magiclink"))}`;
     const { error } = await mail({
       to: email,
-      subject: "Join Pitch Base",
+      subject: "Join PitchBase",
       html: `<p>You have been invited as ${role === "admin" ? "an" : "a"} ${role}.</p><p><a href="${link}">Join the proposal app</a></p><p>The link works once and expires. Ask an admin to resend it if it has.</p>`,
     });
     if (!error) return;

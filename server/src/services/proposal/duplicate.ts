@@ -25,8 +25,8 @@ export async function duplicateProposal(db: Db, user: Me, id: unknown, body: unk
     db.draft.findUnique({ where: { proposalId: source.id } }),
     db.material.findMany({ where: { proposalId: source.id, status: "ready" } }),
   ]);
-  const { clientName, clientEmail, company, jobTitle, industry, budgetUsd, callDate, needs, goals, scope, services, timeline, price } = source;
-  const data = { ...key, clientName, clientEmail, company, jobTitle, industry, budgetUsd, callDate, needs, goals, scope, services, timeline, price };
+  const { title, clientName, clientEmail, company, jobTitle, industry, budgetUsd, callDate, needs, goals, scope, services, timeline, price } = source;
+  const data = { ...key, title, clientName, clientEmail, company, jobTitle, industry, budgetUsd, callDate, needs, goals, scope, services, timeline, price };
   try {
     const copy = await db.$transaction(async (tx) => {
       const made = await tx.proposal.create({ data });
