@@ -173,6 +173,14 @@ Set `NEXT_PUBLIC_API_URL` on Vercel to the server's address, and `CLIENT_URL` on
 
 **Resend**: verify your domain, then add a webhook to `<server>/api/webhooks/resend` for `email.sent`, `email.delivered`, `email.bounced`, `email.failed` and `email.suppressed`. Put its signing secret in `RESEND_WEBHOOK_SECRET`.
 
+**Sentry**: keeps the server's logs, and emails you when an error occurs or a service goes down.
+
+1. Create a project (**Express**) and put its DSN in `SENTRY_DSN` on Brimble. Leave it blank locally, or your own errors use up the plan.
+2. Add an alert that emails you when **an event or issue activity is captured**. The same fault is sent at most once an hour.
+3. Add an uptime monitor on `<server>/health`, every minute, and connect it to the alert. It fails when the server or database is down, or a client email has waited over 5 minutes.
+
+Reports cover Claude, Resend, Redis and Supabase. They never include client details or error messages.
+
 **Check after deploying**: sign in, then look at Supabase > Logs > Auth. The address shown should be yours, not the server host's. Rate limits read it from the `x-real-ip` header.
 
 ## Brief
