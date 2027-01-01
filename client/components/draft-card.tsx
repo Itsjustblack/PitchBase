@@ -233,7 +233,7 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
   // Regenerating anything approved makes it a Draft, so ask first.
   const reopens = !inReview && proposal.stage !== "draft";
   const start = (next: Run) => (reopens ? setReopening(next) : run.mutate(next));
-  if (!d) return draft.error ? <FormError message={draft.error.message} /> : <Loading />;
+  if (!d) return draft.error ? <FormError message={draft.error.message} /> : <Loading shape="document" />;
 
   const problem = material.data ? materialProblem(material.data.items) : null;
   const working = (run.isPending || d.status === "drafting") && !d.stale;
@@ -253,6 +253,7 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
         {canEdit && problem && <p className="text-sm text-warning">Drafting is blocked. {problem}</p>}
 
         {working && <p className="text-sm">{running ? `Rewriting the ${SECTION_LABELS[running].toLowerCase()}` : "Drafting"}... this can take up to a minute.</p>}
+        {working && !doc && <Loading shape="document" label="Drafting" />}
         {d.stale && (
           <div className="grid justify-items-start gap-2">
             <p className="text-sm text-warning">This is taking longer than expected.</p>

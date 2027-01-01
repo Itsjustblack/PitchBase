@@ -85,7 +85,7 @@ export default function Proposals() {
         </label>
       </div>
       <FormError message={list.error?.message} />
-      {list.isPending && <Loading />}
+      {list.isPending && <Loading shape="table" />}
       {!list.isPending && updating && <p className="text-sm text-muted-foreground">Updating the list...</p>}
       {!updating && list.data?.proposals.length === 0 && <p className="text-sm text-muted-foreground">No proposals found.</p>}
       {!!list.data?.proposals.length && (

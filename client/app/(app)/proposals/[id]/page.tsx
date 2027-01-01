@@ -59,7 +59,7 @@ export default function ProposalPage() {
     return (
       <>
         <BackToList />
-        {proposal.error ? <FormError message={proposal.error.message} /> : <Loading />}
+        {proposal.error ? <FormError message={proposal.error.message} /> : <Loading shape="document" />}
       </>
     );
   }

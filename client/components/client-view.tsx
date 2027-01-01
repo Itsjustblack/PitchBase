@@ -14,7 +14,7 @@ import { api } from "@/lib/api";
 export function ClientView({ id }: { id: string }) {
   const view = useQuery({ queryKey: ["proposals", "client-view", id], queryFn: () => api<View>(`/api/proposals/${id}/client-view`) });
   const doc = view.data;
-  if (!doc) return view.error ? <FormError message={view.error.message} /> : <Loading />;
+  if (!doc) return view.error ? <FormError message={view.error.message} /> : <Loading shape="document" />;
 
   return (
     <>
