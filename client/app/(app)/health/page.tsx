@@ -7,7 +7,6 @@ import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { FormError } from "@/components/form-error";
 import { Loading } from "@/components/loading";
 import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { api } from "@/lib/api";
 
@@ -84,24 +83,17 @@ function Service({ service }: { service: ServiceStatus }) {
         <Figure label="Failed" value={count(service.failed)} tone={service.failed ? "text-destructive" : ""} />
         {!!service.pending && <Figure label="Still waiting" value={count(service.pending)} tone="text-warning" />}
       </dl>
-      {service.note && (
-        <p className="text-xs text-muted-foreground">
-          {service.note}
-          {service.countedSince && ` Counting since ${new Date(service.countedSince).toLocaleString()}.`}
-        </p>
-      )}
     </section>
   );
 }
 
 export default function Status() {
-  const status = useQuery({ queryKey: ["status"], queryFn: () => api<StatusReport>("/api/status"), retry: false, refetchInterval: 60_000 });
+  const status = useQuery({ queryKey: ["status"], queryFn: () => api<StatusReport>("/api/status"), retry: false, staleTime: 10_000, refetchInterval: 30_000 });
   // After a failed refresh the old figures are not shown: they could read green while things are broken.
   const report = status.error ? undefined : status.data;
   const states = report?.services.map(serviceState) ?? [];
-  // Every service but our own replies is read from the database, so all three unknown means the database did not answer.
-  const fromDatabase = report?.services.filter((s) => s.key !== "requests") ?? [];
-  const database = fromDatabase.length && fromDatabase.every((s) => serviceState(s) === "unknown") ? "unreachable" : "reachable";
+  // Every figure is read from the database, so all of them unknown means it did not answer.
+  const database = states.length && states.every((state) => state === "unknown") ? "unreachable" : "reachable";
   const failing = report?.services.filter((s) => serviceState(s) === "bad") ?? [];
   const overall: State = status.error || states.includes("bad") ? "bad" : states.length && !states.includes("unknown") ? "good" : "unknown";
   const { icon: Icon, color } = LOOK[overall];
@@ -116,9 +108,7 @@ export default function Status() {
   return (
     <>
       <PageHeader title="Status">
-        <Button variant="outline" disabled={status.isFetching} onClick={() => status.refetch()}>
-          {status.isFetching ? "Refreshing..." : "Refresh"}
-        </Button>
+        {status.data && <p className="text-sm tabular-nums text-muted-foreground">Last updated at {new Date(status.dataUpdatedAt).toLocaleTimeString()}</p>}
       </PageHeader>
 
       <div className="border bg-card">
@@ -128,7 +118,7 @@ export default function Status() {
         <p className="px-4 py-3 text-sm text-muted-foreground">
           The last {STATUS_HOURS} hours, one bar an hour. Green is work that succeeded, red is work that failed.
           {failing.length > 0 && ` Failing now: ${failing.map((s) => s.name).join(", ")}.`}
-          {report && (database === "reachable" ? " The database answered." : " The database did not answer, so three of these figures are unknown.")}
+          {report && (database === "reachable" ? " The database answered." : " The database did not answer, so these figures are unknown.")}
         </p>
       </div>
 

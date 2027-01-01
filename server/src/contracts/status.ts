@@ -20,10 +20,6 @@ export type ServiceStatus = {
   failed: number | null;
   pending: number | null;
   buckets: Bucket[] | null;
-  /** Shown under the row when the figures need a caveat, such as counting only since the last restart. */
-  note?: string;
-  /** When this service's own counting started, where that is not the whole window. */
-  countedSince?: string;
 };
 
 /** Reply of GET /api/status: the last 24 hours, newest hour last. */

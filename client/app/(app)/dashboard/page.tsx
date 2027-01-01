@@ -2,7 +2,7 @@
 
 import { type DashboardReport, type Median, type StuckGroup, type StuckReason } from "@/lib/contracts/dashboard";
 import { STAGE_LABELS, type Stage } from "@/lib/contracts/proposal";
-import { spendText, type AiSpend } from "@/lib/contracts/spend";
+import { spendText, type AiSpend, type Spend } from "@/lib/contracts/spend";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { FormError } from "@/components/form-error";
@@ -80,12 +80,13 @@ function Stat({ label, median, unit }: { label: string; median: Median; unit: st
   // Under an hour would round to 0.0, so it is given in minutes.
   const minutes = median && unit === "hours" && median.value < 1;
   return (
-    <div className="grid gap-1">
-      <p className="text-sm text-muted-foreground">{label}</p>
+    <div className="grid content-start gap-2 bg-card p-4">
+      <p className="label-mono text-muted-foreground">{label}</p>
       {median ? (
         <>
-          <p className="font-mono text-2xl tabular-nums">
-            {minutes ? Math.max(1, Math.round(median.value * 60)) : median.value.toFixed(1)} <span className="text-sm font-sans text-muted-foreground">{minutes ? "min" : unit}</span>
+          <p className="flex items-baseline gap-1.5 font-mono text-3xl tabular-nums">
+            {minutes ? Math.max(1, Math.round(median.value * 60)) : median.value.toFixed(1)}
+            <span className="font-sans text-sm text-muted-foreground">{minutes ? "min" : unit}</span>
           </p>
           <p className="text-xs text-muted-foreground">
             across {median.sampleSize} proposal{median.sampleSize === 1 ? "" : "s"}
@@ -95,6 +96,33 @@ function Stat({ label, median, unit }: { label: string; median: Median; unit: st
         <p className="text-sm text-muted-foreground">Not enough data yet.</p>
       )}
     </div>
+  );
+}
+
+/** This month large, with its share of all we have spent, so the card reads like the funnel beside it. */
+function AiCost({ month, allTime }: AiSpend) {
+  const money = (spend: Spend | null) => spendText(spend && { ...spend, unknownCalls: 0 });
+  const share = month && allTime?.usd ? Math.round((month.usd / allTime.usd) * 100) : null;
+  const unknown = allTime?.unknownCalls ?? 0;
+  return (
+    <>
+      <div className="grid gap-2">
+        <p className="label-mono text-muted-foreground">This month</p>
+        <p className="font-mono text-4xl tabular-nums">{money(month)}</p>
+      </div>
+      {share !== null && (
+        <div className="grid gap-2 text-xs text-muted-foreground">
+          <span className="h-2 bg-muted">
+            <span className="block h-full bg-success" style={{ width: `${share}%` }} />
+          </span>
+          {share}% of everything spent so far
+        </div>
+      )}
+      <div className="mt-auto flex items-baseline justify-between gap-2 border-t pt-3">
+        <span className="text-xs text-muted-foreground">All time{unknown > 0 && `, plus ${unknown} ${unknown === 1 ? "call" : "calls"} of unknown cost`}</span>
+        <span className="font-mono text-base tabular-nums">{money(allTime)}</span>
+      </div>
+    </>
   );
 }
 
@@ -210,30 +238,19 @@ export default function Dashboard() {
           <CardHeader>
             <CardTitle>AI cost</CardTitle>
           </CardHeader>
-          <CardContent className="grid gap-3">
+          <CardContent className="flex flex-1 flex-col gap-4">
             {spend.isPending && <Loading />}
             <FormError message={spend.error?.message} />
-            {spend.data && (
-              <>
-                <div className="flex justify-between gap-2 text-sm">
-                  <span className="text-muted-foreground">This month</span>
-                  <span className="font-mono">{spendText(spend.data.month)}</span>
-                </div>
-                <div className="flex justify-between gap-2 text-sm">
-                  <span className="text-muted-foreground">All time</span>
-                  <span className="font-mono">{spendText(spend.data.allTime)}</span>
-                </div>
-              </>
-            )}
+            {spend.data && <AiCost {...spend.data} />}
           </CardContent>
         </Card>
       </div>
 
-      <Card>
+      <Card className="pb-0">
         <CardHeader>
-          <CardTitle>Speed: call to client</CardTitle>
+          <CardTitle>Speed: Call to Client</CardTitle>
         </CardHeader>
-        <CardContent className="grid gap-6 sm:grid-cols-2">
+        <CardContent className="grid gap-px border-t bg-border p-0 sm:grid-cols-2">
           {report.isPending ? (
             <Loading />
           ) : (

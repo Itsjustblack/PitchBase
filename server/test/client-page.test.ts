@@ -160,13 +160,23 @@ describe("the public proposal page", () => {
   });
 });
 
+describe("seeing the link", () => {
+  it("is for admins and the salesperson who owns the proposal", async () => {
+    const url = await link();
+    await at("delivered");
+    for (const user of [admin, owner]) expect((await linkState(user)).body).toEqual({ url, off: false });
+    const refused = await linkState(await t.addUser("salesperson"));
+    expect(refused.status).toBe(403);
+    expect(JSON.stringify(refused.body)).not.toContain("/p/");
+  });
+});
+
 describe("switching the link off", () => {
   it("is the admin's alone", async () => {
     const code = await codeOf();
     await at("delivered");
     for (const user of [owner, await t.addUser("salesperson")]) {
       expect((await turn(true, user)).status).toBe(403);
-      expect((await linkState(user)).status).toBe(403);
     }
     expect((await request(t.app).post(`/api/proposals/${id}/client-link`).send({ off: true })).status).toBe(401);
     expect((await open(code)).status).toBe(200);

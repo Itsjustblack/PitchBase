@@ -22,12 +22,16 @@ import { api } from "@/lib/api";
 import { diffText } from "@/lib/diff";
 import { useMe } from "@/lib/me";
 import { useUnsaved } from "@/lib/unsaved";
+import { cn } from "@/lib/utils";
 
 type Run = { section: BlockKey | null; instruction?: string; quote?: string; at?: number };
 type Picked = { key: BlockKey; quote: string; at: number; rect: PageRect; range: Range };
 
 /** What is being rewritten: a passage, or the whole section when there is no length. */
 type Busy = { at: number; length: number };
+
+/** A short fade as one text takes the place of the other. */
+const ARRIVE = "animate-in fade-in-0 slide-in-from-top-1 duration-300 motion-reduce:animate-none";
 
 const PIECE = { same: "text-muted-foreground", gone: "text-destructive line-through", new: "bg-rewrite text-rewrite-foreground" };
 
@@ -263,7 +267,11 @@ function SectionBlock({ proposal, draft, block, facts, busy, canEdit, blocked, v
   const pieces = sectionPieces(facts, draft.content!, key);
   const text = piecesText(pieces);
   const waiting = draft.suggestion?.section === key ? draft.suggestion : null;
+  const unchanged = !!waiting && waiting.text.trim() === text.trim();
   const noApproach = key === "approach" && !hasApproach(draft.content!);
+  // Fades only after a rewrite was kept or discarded, never on page load.
+  const [swapped, setSwapped] = useState(false);
+  if (waiting && !unchanged && !swapped) setSwapped(true);
   const [editing, setEditing] = useState(false);
   const [asking, setAsking] = useState<string | null>(null);
 
@@ -305,10 +313,10 @@ function SectionBlock({ proposal, draft, block, facts, busy, canEdit, blocked, v
 
       {editing ? (
         <SectionForm proposal={proposal} block={block} pieces={pieces} version={version} onClose={() => setEditing(false)} />
-      ) : noApproach ? (
+      ) : waiting && !unchanged ? null : noApproach ? (
         busy ? <Loading label="Writing" /> : <p className="text-sm text-destructive">No recommended approach yet: Claude&apos;s text had numbers that are not in your details.</p>
       ) : (
-        <p data-words data-rewrite={rewrite} aria-busy={!!busy} className="break-words whitespace-pre-wrap">
+        <p data-words data-rewrite={rewrite} aria-busy={!!busy} className={cn("break-words whitespace-pre-wrap", swapped && ARRIVE)}>
           <FactText pieces={before} />
           {busy && (
             <span className="rewriting">
@@ -340,7 +348,7 @@ function SectionBlock({ proposal, draft, block, facts, busy, canEdit, blocked, v
           const discard = () => {
             onDecide({ action: "discard", key: waiting.key });
           };
-          if (waiting.text.trim() === text.trim())
+          if (unchanged)
             return (
               <div className="grid justify-items-start gap-2 border border-dashed p-3">
                 <p className="text-sm font-medium">Claude made no changes.</p>
@@ -353,7 +361,7 @@ function SectionBlock({ proposal, draft, block, facts, busy, canEdit, blocked, v
               </div>
             );
           return (
-            <div className="grid gap-2 border border-dashed p-3">
+            <div className={cn("grid gap-2 border border-dashed p-3 transition-opacity duration-300", ARRIVE, deciding && "opacity-50")}>
               <p className="text-sm font-medium">New text. The old text stays until you keep this.</p>
               {/* The change in its sentence: struck words go, marked words arrive, the grey words either side stay. */}
               <p className="break-words whitespace-pre-wrap">

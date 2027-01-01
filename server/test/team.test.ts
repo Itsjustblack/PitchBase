@@ -315,19 +315,20 @@ describe("changing a role", () => {
     expect(await member("new@example.com")).toMatchObject({ role: "admin", status: "joined" });
   });
 
-  it("never demotes the last joined admin", async () => {
-    await t.addUser("admin", "invited");
-    await t.addUser("admin", "revoked");
-    expect((await setRole(admin.id, "salesperson")).status).toBe(409);
-    expect(await myRole(admin)).toBe("admin");
-    expect(await changes()).toEqual([]);
-  });
-
   it("keeps one admin when two demote each other at once", async () => {
     const other = await t.addUser("admin");
     const replies = await Promise.all([setRole(other.id, "salesperson", admin), setRole(admin.id, "salesperson", other)]);
     expect(replies.filter((r) => r.status === 204)).toHaveLength(1);
     expect(await t.db.user.count({ where: { role: "admin", status: "joined" } })).toBe(1);
+  });
+
+  it("is refused for your own role, even with another admin", async () => {
+    await t.addUser("admin");
+    const reply = await setRole(admin.id, "salesperson");
+    expect(reply.status).toBe(403);
+    expect(reply.body.error).toBe("You cannot change your own role. Ask another admin.");
+    expect(await myRole(admin)).toBe("admin");
+    expect(await changes()).toEqual([]);
   });
 
   it("is refused for a salesperson, an unknown role and an unknown person", async () => {

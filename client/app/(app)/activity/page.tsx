@@ -31,7 +31,7 @@ export default function Activity() {
   const me = useMe();
   const admin = me.role === "admin";
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState<number>(20);
+  const [limit, setLimit] = useState<number>(10);
   // One box, and a dropdown saying what it searches.
   const [field, setField] = useState<Field>("email");
   const [term, setTerm] = useState("");

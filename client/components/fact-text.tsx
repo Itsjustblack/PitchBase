@@ -10,7 +10,7 @@ export function FactText({ pieces }: { pieces: Piece[] }) {
     piece.from ? (
       <Tooltip key={i}>
         <TooltipTrigger render={<span data-locked className={LOCKED} />}>{piece.text}</TooltipTrigger>
-        <TooltipContent>From your form: {piece.from}</TooltipContent>
+        <TooltipContent>Form: {piece.from}</TooltipContent>
       </Tooltip>
     ) : (
       <Fragment key={i}>{piece.text}</Fragment>

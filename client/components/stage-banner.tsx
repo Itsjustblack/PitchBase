@@ -3,7 +3,7 @@
 import { EDITABLE_STAGES } from "@/lib/contracts/edit";
 import { type Proposal } from "@/lib/contracts/proposal";
 import { type Review } from "@/lib/contracts/review";
-import { FAIL_LABELS, type SendState } from "@/lib/contracts/sending";
+import { type SendState } from "@/lib/contracts/sending";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Clock, Info, TriangleAlert } from "lucide-react";
 import { SettleSend } from "@/components/send-card";
@@ -48,12 +48,11 @@ export function StageBanner({ proposal }: { proposal: Proposal }) {
   } else if (stage === "failed" && latest?.status === "unconfirmed") {
     tone = "warning";
     title = "Nobody can tell whether it sent";
-    detail = "We lost contact before Resend answered. Say which way it went.";
+    detail = "We lost contact before we got an answer. Say which way it went.";
   } else if (stage === "failed") {
     tone = "destructive";
-    title = "It did not send";
-    const label = latest?.failReason ? `${FAIL_LABELS[latest.failReason]}.` : "";
-    detail = `${label} Try again sends the same proposal. Changing it returns it to Draft.`.trim();
+    title = "The email did not send";
+    detail = latest?.reason ?? "";
   } else if (stage === "delivered") {
     tone = "success";
     title = latest?.status === "delivered" ? "The client's server accepted it" : "Sent";

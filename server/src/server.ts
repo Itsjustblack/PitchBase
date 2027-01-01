@@ -12,6 +12,7 @@ import { resendMail } from "@/core/integrations/mail";
 import { startCleanup } from "@/workers/clean-up";
 import { startReadingFiles } from "@/workers/read-files";
 import { startReports } from "@/workers/reports";
+import { startSavingReplies } from "@/workers/save-replies";
 import { startSending } from "@/workers/send-emails";
 
 function loadEnv() {
@@ -46,6 +47,7 @@ const stopCleanup = startCleanup(deps);
 const stopReading = startReadingFiles(deps);
 const stopSending = startSending(deps);
 const stopReports = startReports(deps, env.AI_SPEND_ALERT_USD);
+const stopSavingReplies = startSavingReplies(deps);
 
 const server = app.listen(env.PORT, (error) => {
   if (error) {
@@ -63,6 +65,7 @@ process.once("SIGTERM", () => {
   stopSending();
   stopReports();
   server.close(async () => {
+    await stopSavingReplies();
     await queues.close();
     await database.close();
     await flushReports();
