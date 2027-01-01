@@ -3,14 +3,20 @@
 import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useLeaveWarning } from "@/lib/leave-warning";
-import { hasUnsaved, useHasUnsaved } from "@/lib/unsaved";
+import { hasUnsaved, setAsk, useHasUnsaved } from "@/lib/unsaved";
 
-/** Asks before a link, Back, a reload or closing the tab would lose typing that is not saved. */
+/** Asks before a link, Back, Sign out, a reload or closing the tab would lose typing that is not saved. */
 export function LeaveGuard() {
   const active = useHasUnsaved();
   const leaving = useRef(false);
   const [pending, setPending] = useState<null | (() => void)>(null);
   useLeaveWarning(active, leaving);
+
+  // Sign out is a button, so it asks through here.
+  useEffect(() => {
+    setAsk((go) => setPending(() => go));
+    return () => setAsk(null);
+  }, []);
 
   useEffect(() => {
     if (!active) return;
