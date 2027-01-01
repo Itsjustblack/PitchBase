@@ -7,7 +7,7 @@ import { formatUsd, longDate, type Proposal } from "@/lib/contracts/proposal";
 import { type Review } from "@/lib/contracts/review";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info, Pencil, Sparkles, WandSparkles } from "lucide-react";
-import { useCallback, useRef, useState, useEffect } from "react";
+import { Fragment, useCallback, useRef, useState, useEffect } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FactText } from "@/components/fact-text";
 import { FormError } from "@/components/form-error";
@@ -18,9 +18,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { diffText } from "@/lib/diff";
 import { type Fact } from "@/lib/facts";
-import { useLeaveWarning } from "@/lib/leave-warning";
 import { useMe } from "@/lib/me";
+import { useUnsaved } from "@/lib/unsaved";
 
 type Run = { section: Section | null; instruction?: string; quote?: string };
 type Key = Block["key"];
@@ -30,35 +31,7 @@ type Picked = { key: Section; quote: string; rect: PageRect; range: Range };
 const isSection = (key: Key): key is Section => (SECTIONS as readonly string[]).includes(key);
 const show = (value: DraftContent[Section]) => (value === null ? "" : typeof value === "string" ? value : `${value.needs}\n\nThis solution will help ${value.goals}`);
 
-/** How much unchanged text to keep on each side, so the change is read in its sentence and not alone. */
-const CONTEXT = 90;
-const tail = (text: string) => (text.length > CONTEXT ? `...${text.slice(-CONTEXT)}` : text);
-const head = (text: string) => (text.length > CONTEXT ? `${text.slice(0, CONTEXT)}...` : text);
-
-const atWordEdge = (text: string, i: number) => i === 0 || i === text.length || /\s/.test(text[i - 1]!) || /\s/.test(text[i]!);
-
-/** The one span that changed, with the words either side of it. Falls back to the whole text when nothing matches. */
-function diffSpan(before: string, after: string) {
-  let start = 0;
-  const max = Math.min(before.length, after.length);
-  while (start < max && before[start] === after[start]) start++;
-  let beforeEnd = before.length;
-  let afterEnd = after.length;
-  while (beforeEnd > start && afterEnd > start && before[beforeEnd - 1] === after[afterEnd - 1]) {
-    beforeEnd--;
-    afterEnd--;
-  }
-  // Widen to whole words, so the change never starts or ends partway through one.
-  while (start > 0 && !(atWordEdge(before, start) && atWordEdge(after, start))) start--;
-  while (beforeEnd < before.length && !(atWordEdge(before, beforeEnd) && atWordEdge(after, afterEnd))) {
-    beforeEnd++;
-    afterEnd++;
-  }
-  const changedBefore = before.slice(start, beforeEnd);
-  const changedAfter = after.slice(start, afterEnd);
-  if (!changedBefore && !changedAfter) return { prefix: "", before, after, suffix: "" };
-  return { prefix: tail(before.slice(0, start)), before: changedBefore, after: changedAfter, suffix: head(before.slice(beforeEnd)) };
-}
+const PIECE = { same: "text-muted-foreground", gone: "text-destructive line-through", new: "bg-rewrite text-rewrite-foreground" };
 
 /** The values that come straight from the form. Claude never chose these words. The last four only count when Claude has not reworded that part — otherwise the text on screen is Claude's, not the form's. */
 const factsOf = (p: Proposal, preparedBy: string, content: DraftContent): Fact[] => [
@@ -193,7 +166,8 @@ export function DraftCard({ proposal }: { proposal: Proposal }) {
       if (!inPopup) setPicked(null);
     };
     const up = (event: MouseEvent) => {
-      if (event.button !== 0 || ignore || within(event, "[data-rewrite-popup], input, textarea, select")) return;
+      // While a review is open beside the page, a highlight is for quoting, not rewriting.
+      if (event.button !== 0 || ignore || document.querySelector("[data-quoting]") || within(event, "[data-rewrite-popup], input, textarea, select")) return;
       setTimeout(readSelection);
     };
     document.addEventListener("mousedown", down, true);
@@ -460,17 +434,23 @@ function SectionBlock({ proposal, draft, block, facts, sources, canEdit, blocked
 
       {waiting &&
         (() => {
-          const changed = baseline !== null ? diffSpan(baseline, show(waiting.value)) : null;
+          const changed = baseline !== null ? diffText(baseline, show(waiting.value)) : null;
           return (
             <div className="grid gap-2 border border-dashed p-3">
               <p className="text-sm font-medium">New text. The old text stays until you keep this.</p>
               {changed ? (
                 /* The change in its sentence: struck words go, marked words arrive, the grey words either side stay. */
                 <p className="break-words whitespace-pre-wrap">
-                  <span className="text-muted-foreground">{changed.prefix}</span>
-                  {changed.before && <span className="text-destructive line-through">{changed.before}</span>}
-                  {changed.after && <span className="bg-rewrite text-rewrite-foreground">{changed.after}</span>}
-                  <span className="text-muted-foreground">{changed.suffix}</span>
+                  {changed.map((line, i) => (
+                    <Fragment key={i}>
+                      {i > 0 && "\n"}
+                      {line.map((piece, j) => (
+                        <span key={j} className={PIECE[piece.kind]}>
+                          {piece.text}
+                        </span>
+                      ))}
+                    </Fragment>
+                  ))}
                 </p>
               ) : (
                 <p className="break-words whitespace-pre-wrap">{show(waiting.value)}</p>
@@ -550,17 +530,16 @@ function SectionForm({ proposal, draft, block, version, onClose }: { proposal: P
   const [values, setValues] = useState(start);
   const [leaving, setLeaving] = useState(false);
   const dirty = PARTS[block.key].some(({ field }) => values[field] !== start[field]);
-  useLeaveWarning(dirty);
+  useUnsaved(dirty);
 
   const save = useMutation({
     mutationFn: () => api(`/api/proposals/${proposal.id}/draft/text`, { method: "PUT", body: JSON.stringify({ version, sections: toSections(block.key, values) }) }),
-    // The server already answered 204, so close now. The refetch can land behind the closing editor.
-    onSuccess: () => {
+    // Every read is refreshed first: the old wording never shows again, and the review panel knows the new version.
+    onSuccess: async () => {
+      await queries.invalidateQueries({ queryKey: ["proposals"] });
       onClose();
-      void queries.invalidateQueries({ queryKey: ["proposals", "draft", proposal.id] });
-      void queries.invalidateQueries({ queryKey: ["proposals", "one", proposal.id] });
     },
-    onError: () => queries.invalidateQueries({ queryKey: ["proposals", "draft", proposal.id] }),
+    onError: () => queries.invalidateQueries({ queryKey: ["proposals"] }),
   });
 
   return (
