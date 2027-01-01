@@ -133,7 +133,7 @@ export default function Status() {
       </div>
 
       <FormError message={status.error?.message} />
-      {status.isPending ? <Loading /> : report && <div className="grid gap-px border bg-border lg:grid-cols-2">{report.services.map((service) => <Service key={service.key} service={service} />)}</div>}
+      {status.isPending ? <Loading shape="figures" /> : report && <div className="grid gap-px border bg-border lg:grid-cols-2">{report.services.map((service) => <Service key={service.key} service={service} />)}</div>}
     </>
   );
 }

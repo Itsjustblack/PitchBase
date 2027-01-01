@@ -31,7 +31,7 @@ export default function EditProposal() {
   const { id } = useParams<{ id: string }>();
   const proposal = useQuery({ queryKey: ["proposals", "one", id], queryFn: () => api<Proposal>(`/api/proposals/${id}`) });
   const p = proposal.data;
-  if (!p) return proposal.error ? <FormError message={proposal.error.message} /> : <Loading />;
+  if (!p) return proposal.error ? <FormError message={proposal.error.message} /> : <Loading shape="form" />;
 
   const canEdit = me.role === "salesperson" && p.ownerId === me.id && !p.archived && EDITABLE_STAGES.includes(p.stage);
 

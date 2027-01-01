@@ -62,7 +62,7 @@ export function PublicProposal() {
                 <Button onClick={() => page.refetch()}>Try again</Button>
               </div>
             ) : (
-              <Loading />
+              <Loading shape="document" />
             )}
           </CardContent>
         </Card>
