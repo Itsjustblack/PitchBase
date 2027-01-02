@@ -18,7 +18,7 @@ PitchBase turns sales call notes into a client proposal. Claude writes the draft
 
 ## Set it up
 
-You need Node 24+, pnpm 11, Docker, and accounts with Supabase, Anthropic and Resend.
+You need Node 24+, pnpm 11, and accounts with Supabase, Anthropic and Resend. You also need Docker, unless you already have a Redis address.
 
 1. Run `pnpm install` in this folder. It installs both parts.
 2. Set up and start the [server](server/README.md).
@@ -33,7 +33,7 @@ pnpm typecheck
 pnpm lint
 ```
 
-The tests need Redis running. They don't call any live service.
+The tests need the Docker Redis from the [server setup](server/README.md#set-it-up), even if the app uses another one. They don't call any live service.
 
 ## Put it live
 

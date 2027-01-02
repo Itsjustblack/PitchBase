@@ -25,19 +25,38 @@ Fill in these in `server/.env`. The file says where to find each one.
 |---|---|
 | `DATABASE_URL` | Supabase database address |
 | `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Supabase project address and secret key |
-| `REDIS_URL` | Use `redis://localhost:6390` locally |
+| `REDIS_URL` | Redis address; see step 3 |
 | `ANTHROPIC_API_KEY` | Claude key |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Email key, and the address emails come from |
 
 The rest are optional or already filled in. Never commit `server/.env`.
 
-**3. First run only.** Start Redis, create the tables and make the first admin:
+**3. Redis.** Redis keeps the list of jobs waiting to be done, such as sending an email. The server won't work without it. Pick one:
+
+- **You already have a Redis address:** put it in `REDIS_URL` in `server/.env`. Don't use the live app's one. Skip to step 4.
+- **You don't have one:** run Redis on your computer. Open Docker, then run this once:
+
+  ```sh
+  docker run -d --name pitchbase-redis -p 127.0.0.1:6390:6379 redis:6.2-alpine redis-server --appendonly yes --maxmemory-policy noeviction
+  ```
+
+  Then set `REDIS_URL=redis://localhost:6390` in `server/.env`. After you restart your computer, start it again with `docker start pitchbase-redis`.
+
+**4. Database tables.** A new database is empty. This command creates the tables the app saves to:
 
 ```sh
-docker run -d --name pitchbase-redis -p 127.0.0.1:6390:6379 redis:6.2-alpine redis-server --appendonly yes --maxmemory-policy noeviction
 pnpm db:migrate
+```
+
+Run it once now, and again whenever you pull new code. It skips anything it has already done.
+
+**5. Your admin account.** The app is invite-only, so you can't sign up. This command makes the first account. Put in your own password (at least 8 characters), email and name:
+
+```sh
 ADMIN_PASSWORD='choose-a-password' pnpm create-admin you@example.com "Your Name"
 ```
+
+Once the [web app](../client/README.md) is running, sign in with that email and password. You only do this once, as you can invite everyone else from the **Team** page.
 
 ## Start it
 
@@ -46,8 +65,6 @@ pnpm dev:server
 ```
 
 It's ready when you see `listening on port 4000`. If a setting is missing, it stops and names it in the terminal.
-
-After a restart of your computer, run `docker start pitchbase-redis` first.
 
 ## Logs
 
