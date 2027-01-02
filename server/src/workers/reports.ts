@@ -6,13 +6,15 @@ import { sendWeeklyReport } from "@/services/report/send-weekly-report";
 
 type Deps = { db: Db; mail: Mailer; clientUrl: string };
 
-/** Looks every minute for an alert or report that is due; returns how to stop. */
-export function startReports(deps: Deps, limitUsd: number, everyMs = 60_000) {
-  const run = () => {
-    void sendSpendAlert(deps, limitUsd).catch((error) => log.error({ error: safeError(error) }, "spend alert failed"));
-    void sendWeeklyReport(deps).catch((error) => log.error({ error: safeError(error) }, "weekly report failed"));
-  };
-  run();
-  const timer = setInterval(run, everyMs);
-  return () => clearInterval(timer);
+const SPEND_MS = 3 * 60 * 60_000;
+const WEEKLY_MS = 60_000;
+
+/** Checks the AI cost every 3 hours and for a due weekly report every minute; returns how to stop. */
+export function startReports(deps: Deps, limitUsd: number, { spendMs = SPEND_MS, weeklyMs = WEEKLY_MS } = {}) {
+  const checkSpend = () => void sendSpendAlert(deps, limitUsd).catch((error) => log.error({ error: safeError(error) }, "spend alert failed"));
+  const checkWeekly = () => void sendWeeklyReport(deps).catch((error) => log.error({ error: safeError(error) }, "weekly report failed"));
+  checkSpend();
+  checkWeekly();
+  const timers = [setInterval(checkSpend, spendMs), setInterval(checkWeekly, weeklyMs)];
+  return () => timers.forEach((timer) => clearInterval(timer));
 }
