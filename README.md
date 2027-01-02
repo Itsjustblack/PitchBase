@@ -62,6 +62,8 @@ You need Node 24+, pnpm 11, Docker, and accounts with Supabase, Anthropic and Re
    pnpm dev:client
    ```
 
+The server also writes its logs to `server/logs/app.log`. See a [normal run](server/sample-logs/normal-run.log), a [failed run](server/sample-logs/failed-run.log) and the [server README](server/README.md#logs).
+
 To check a change, run `pnpm test`, `pnpm typecheck` and `pnpm lint`. Tests need Redis running, but call no live service.
 
 ## Deploy

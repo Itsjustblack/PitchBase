@@ -87,10 +87,43 @@ grep -A 8 "ERROR" server/logs/app.log
 
 ### Sample logs
 
-- [normal-run.log](sample-logs/normal-run.log): sign in, create a proposal, draft, approve and send. Every line is `INFO`.
-- [failed-run.log](sample-logs/failed-run.log): Claude refuses the API key, so the draft fails. Look for `ERROR: claude refused the key`.
+Both are from actual local runs of this server, copied from `server/logs/app.log`. The data is made up, and small local stand-ins answered for Supabase, Claude and Resend. Only the folder paths were changed, to shorten them.
 
-Both come from the real server, with made-up data and stand-ins for Supabase, Claude and Resend. Folder paths are shortened.
+**A normal run**: sign in, create a proposal, draft, approve and send. Every line is `INFO`. File: [normal-run.log](sample-logs/normal-run.log)
+
+```text
+[2027-01-02 00:01:56 UTC] INFO: listening on port 4107
+[2027-01-02 00:01:56 UTC] INFO: GET /health/live 200 14ms
+[2027-01-02 00:01:56 UTC] INFO: POST /api/auth/sign-in 200 21ms
+[2027-01-02 00:01:56 UTC] INFO: POST /api/proposals 201 34ms
+[2027-01-02 00:01:59 UTC] INFO: GET /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5/draft 200 20ms
+[2027-01-02 00:01:59 UTC] INFO: GET /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5 200 6ms
+[2027-01-02 00:01:59 UTC] INFO: POST /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5/review 204 17ms
+[2027-01-02 00:01:59 UTC] INFO: GET /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5 200 4ms
+[2027-01-02 00:01:59 UTC] INFO: POST /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5/review/approve 204 12ms
+[2027-01-02 00:01:59 UTC] INFO: GET /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5 200 4ms
+[2027-01-02 00:01:59 UTC] INFO: POST /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5/send 202 12ms
+[2027-01-02 00:02:00 UTC] INFO: GET /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5/send 200 26ms
+```
+
+**A failed run**: Claude refuses the API key, so the draft fails. The `ERROR` line says what went wrong, and the lines under it say where. Shortened here; full file: [failed-run.log](sample-logs/failed-run.log)
+
+```text
+[2027-01-02 00:02:03 UTC] INFO: listening on port 4107
+[2027-01-02 00:02:03 UTC] INFO: GET /health/live 200 11ms
+[2027-01-02 00:02:03 UTC] INFO: POST /api/auth/sign-in 200 18ms
+[2027-01-02 00:02:03 UTC] INFO: POST /api/proposals 201 38ms
+[2027-01-02 00:02:03 UTC] ERROR: claude refused the key
+    error: {
+      "name": "AuthenticationError",
+      "message": "401 invalid x-api-key (path: /v1/messages, type: authentication_error)",
+      "stack":
+              ...
+              at async call (/pitchbase/server/src/services/drafting/write.ts:40:13)
+              ...
+    }
+[2027-01-02 00:02:06 UTC] INFO: GET /api/proposals/02876633-fd7e-40a4-bf91-6cc56603c460/draft 200 29ms
+```
 
 ## Checks
 
