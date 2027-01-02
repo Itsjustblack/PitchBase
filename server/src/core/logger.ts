@@ -5,6 +5,12 @@ import { report, sendLog, type LogFields } from "@/core/monitoring";
 // Dev reads a human line; prod writes one JSON object a line, which Grafana and the like can search.
 const isDev = !underTest && process.env.NODE_ENV !== "production";
 
+/** Dev only, inside server/: each run adds to it. Live logs stay on Brimble and Sentry. */
+const LOG_FILE = "logs/app.log";
+
+// The request line says it all, so its fields are not printed again underneath.
+const readable = { ignore: "pid,hostname,req,res,responseTime,err" };
+
 export const log = pino(
   {
     hooks: {
@@ -19,8 +25,14 @@ export const log = pino(
       },
     },
     ...(isDev
-      ? // The request line says it all, so its fields are not printed again underneath.
-        { transport: { target: "pino-pretty", options: { colorize: true, translateTime: "HH:MM:ss", ignore: "pid,hostname,req,res,responseTime,err" } } }
+      ? {
+          transport: {
+            targets: [
+              { target: "pino-pretty", options: { ...readable, colorize: true, translateTime: "HH:MM:ss" } },
+              { target: "pino-pretty", options: { ...readable, colorize: false, translateTime: "yyyy-mm-dd HH:MM:ss 'UTC'", destination: LOG_FILE, mkdir: true } },
+            ],
+          },
+        }
       : { base: { service: "pitchbase-server" }, timestamp: pino.stdTimeFunctions.isoTime, formatters: { level: (label: string) => ({ level: label }) } }),
   },
   // Tests print nothing.
