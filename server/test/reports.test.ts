@@ -163,10 +163,10 @@ describe("weekly report", () => {
 describe("the timer", () => {
   it("sends the alert once, also after a restart", async () => {
     await call(new Date().toISOString(), 30);
-    const first = startReports(t.deps, 20, 10);
+    const first = startReports(t.deps, 20, { spendMs: 10, weeklyMs: 10 });
     await vi.waitFor(() => expect(t.mail.sent.filter((e) => e.subject.startsWith("AI cost"))).toHaveLength(1));
     first();
-    const second = startReports(t.deps, 20, 10);
+    const second = startReports(t.deps, 20, { spendMs: 10, weeklyMs: 10 });
     await new Promise((resolve) => setTimeout(resolve, 200));
     second();
     expect(t.mail.sent.filter((e) => e.subject.startsWith("AI cost"))).toHaveLength(1);
