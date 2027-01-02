@@ -1,136 +1,80 @@
 # PitchBase server
 
-The API behind PitchBase. It saves proposals, asks Claude to write them, enforces approval and sends the email.
+The API. It saves proposals, asks Claude to write them, checks approval and sends the emails.
 
-## What you need
+Run `pnpm install` once in the main folder, and every command below from there too.
 
-- Node 24 or later, pnpm 11 and Docker
-- Accounts with Supabase (database, login, files), Anthropic (Claude) and Resend (email)
+## Set it up
 
-Run every command below from the **root of the repo**, not from `server/`.
-
-## 1. Install
-
-```sh
-pnpm install
-cp server/.env.example server/.env
-```
-
-## 2. Set up Supabase
+**1. Supabase.** Create a project, then:
 
 - Create a **private** storage bucket called `supporting-files`, with a 10 MB file limit.
 - Turn **off** new user sign-ups.
 - Set **Email OTP Expiration** to `86400`, so emailed links last a day.
 - Turn **on** IP address forwarding under Authentication > Rate Limits.
 
-## 3. Fill in `server/.env`
-
-`server/.env.example` says where to find each value. Never commit `server/.env`.
-
-| Variable | Needed? | What it is |
-|---|---|---|
-| `CLIENT_URL` | Yes | Address of the web app; `http://localhost:3000` locally |
-| `DATABASE_URL` | Yes | Supabase database address, with its password |
-| `SUPABASE_URL` | Yes | Supabase project address |
-| `SUPABASE_SECRET_KEY` | Yes | Starts `sb_secret_` |
-| `REDIS_URL` | Yes | `redis://localhost:6390` for the Redis in step 4 |
-| `ANTHROPIC_API_KEY` | Yes | Claude key |
-| `RESEND_API_KEY` | Yes | Email key |
-| `EMAIL_FROM` | Yes | Sender, on a domain you verified in Resend |
-| `NODE_ENV` | No | `development` by default; `production` on the live server |
-| `PORT` | No | `4000` by default |
-| `DATABASE_CA_CERT` | No | Path to Supabase's certificate file |
-| `ANTHROPIC_EXTRACT_MODEL` | No | Reads the notes; `claude-haiku-5-5` by default |
-| `ANTHROPIC_DRAFT_MODEL` | No | Writes the proposal; `claude-sonnet-5-6` by default |
-| `RESEND_WEBHOOK_SECRET` | No | Lets Resend report delivered and bounced emails |
-| `SENTRY_DSN` | No | Blank turns Sentry off |
-| `AI_SPEND_ALERT_USD` | No | Monthly Claude spend that alerts the admins; `20` by default |
-
-## 4. Start it
+**2. Settings.** Copy the settings file:
 
 ```sh
-# Redis, for queues and rate limits. First time only; later: docker start pitchbase-redis
-docker run -d --name pitchbase-redis -p 127.0.0.1:6390:6379 redis:6.2-alpine redis-server --appendonly yes --maxmemory-policy noeviction
+cp server/.env.example server/.env
+```
 
-# Create the tables, then the first admin. First time only.
+Fill in these in `server/.env`. The file says where to find each one.
+
+| Setting | What it is |
+|---|---|
+| `DATABASE_URL` | Supabase database address |
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Supabase project address and secret key |
+| `REDIS_URL` | Use `redis://localhost:6390` locally |
+| `ANTHROPIC_API_KEY` | Claude key |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Email key, and the address emails come from |
+
+The rest are optional or already filled in. Never commit `server/.env`.
+
+**3. First run only.** Start Redis, create the tables and make the first admin:
+
+```sh
+docker run -d --name pitchbase-redis -p 127.0.0.1:6390:6379 redis:6.2-alpine redis-server --appendonly yes --maxmemory-policy noeviction
 pnpm db:migrate
 ADMIN_PASSWORD='choose-a-password' pnpm create-admin you@example.com "Your Name"
+```
 
-# Start the server
+## Start it
+
+```sh
 pnpm dev:server
 ```
 
-It is ready when you see `listening on port 4000`. To check, open http://localhost:4000/health/live, which answers `{"status":"ok"}`.
+It's ready when you see `listening on port 4000`. If a setting is missing, it stops and names it in the terminal.
 
-If a setting is missing, the server stops and names it in the terminal. That message is not in the log file.
+After a restart of your computer, run `docker start pitchbase-redis` first.
 
 ## Logs
 
-When you run the server locally, it writes the same lines to the terminal and to **`server/logs/app.log`**. The server makes the folder itself, and each run adds to the end of the file. Git ignores it. Times are in UTC.
+A local run writes its logs to the terminal and to **`server/logs/app.log`**. Times are in UTC. On the live server, logs go to Brimble and Sentry instead of a file.
 
-To watch it as it runs:
+Two samples from actual local runs, with made-up data and local stand-ins for Supabase, Claude and Resend:
 
-```sh
-tail -f server/logs/app.log
-```
+- [Normal run](sample-logs/normal-run.log): a proposal goes from sign-in to sent.
+- [Failed run](sample-logs/failed-run.log): Claude refuses the key, so the draft fails.
 
-To see only the failures:
+## Put it live
 
-```sh
-grep -A 8 "ERROR" server/logs/app.log
-```
+**1. Supabase and Redis.** Repeat the Supabase steps for a live project. Create a database on redis.io and set its eviction policy to `noeviction`, or queued jobs can be lost.
 
-| Where it runs | Where the logs go |
+**2. Brimble.** Create a **Web service** and leave the root directory empty.
+
+| Setting | Value |
 |---|---|
-| Locally | Terminal and `server/logs/app.log`, plus Sentry if `SENTRY_DSN` is set |
-| Live (`NODE_ENV=production`) | Brimble's log page and Sentry; no file |
+| Install command | `pnpm install --frozen-lockfile --filter @pitchbase/server...` |
+| Build command | `pnpm --filter @pitchbase/server build` |
+| Start command | `pnpm --filter @pitchbase/server db:migrate && pnpm --filter @pitchbase/server start` |
+| Health check path | `/health/live` |
+| Watch paths | `server/**`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.base.json`, `.node-version` |
+| Variables | Everything in `server/.env.example`, with `NODE_ENV=production`, `CLIENT_URL` set to the web app's address, and no `PORT` |
 
-### Sample logs
+**3. First admin.** Point `server/.env` at the live project, run `create-admin` as above, then point it back.
 
-Both are from actual local runs of this server, copied from `server/logs/app.log`. The data is made up, and small local stand-ins answered for Supabase, Claude and Resend. Only the folder paths were changed, to shorten them.
+**4. Resend.** Verify your domain. Add a webhook to `<server>/api/webhooks/resend` for `email.sent`, `email.delivered`, `email.bounced`, `email.failed` and `email.suppressed`. Put its signing secret in `RESEND_WEBHOOK_SECRET`.
 
-**A normal run**: sign in, create a proposal, draft, approve and send. Every line is `INFO`. File: [normal-run.log](sample-logs/normal-run.log)
-
-```text
-[2027-01-02 00:01:56 UTC] INFO: listening on port 4107
-[2027-01-02 00:01:56 UTC] INFO: GET /health/live 200 14ms
-[2027-01-02 00:01:56 UTC] INFO: POST /api/auth/sign-in 200 21ms
-[2027-01-02 00:01:56 UTC] INFO: POST /api/proposals 201 34ms
-[2027-01-02 00:01:59 UTC] INFO: GET /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5/draft 200 20ms
-[2027-01-02 00:01:59 UTC] INFO: GET /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5 200 6ms
-[2027-01-02 00:01:59 UTC] INFO: POST /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5/review 204 17ms
-[2027-01-02 00:01:59 UTC] INFO: GET /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5 200 4ms
-[2027-01-02 00:01:59 UTC] INFO: POST /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5/review/approve 204 12ms
-[2027-01-02 00:01:59 UTC] INFO: GET /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5 200 4ms
-[2027-01-02 00:01:59 UTC] INFO: POST /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5/send 202 12ms
-[2027-01-02 00:02:00 UTC] INFO: GET /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5/send 200 26ms
-```
-
-**A failed run**: Claude refuses the API key, so the draft fails. The `ERROR` line says what went wrong, and the lines under it say where. Shortened here; full file: [failed-run.log](sample-logs/failed-run.log)
-
-```text
-[2027-01-02 00:02:03 UTC] INFO: listening on port 4107
-[2027-01-02 00:02:03 UTC] INFO: GET /health/live 200 11ms
-[2027-01-02 00:02:03 UTC] INFO: POST /api/auth/sign-in 200 18ms
-[2027-01-02 00:02:03 UTC] INFO: POST /api/proposals 201 38ms
-[2027-01-02 00:02:03 UTC] ERROR: claude refused the key
-    error: {
-      "name": "AuthenticationError",
-      "message": "401 invalid x-api-key (path: /v1/messages, type: authentication_error)",
-      "stack":
-              ...
-              at async call (/pitchbase/server/src/services/drafting/write.ts:40:13)
-              ...
-    }
-[2027-01-02 00:02:06 UTC] INFO: GET /api/proposals/02876633-fd7e-40a4-bf91-6cc56603c460/draft 200 29ms
-```
-
-## Checks
-
-```sh
-pnpm test
-pnpm typecheck
-pnpm lint
-```
-
-Tests need Redis running (step 4), but call no live service.
+**5. Sentry.** Create an **Express** project and put its DSN in `SENTRY_DSN`. To get emails, add an alert for when **an event or issue activity is captured**, and an uptime monitor on `<server>/health`.
