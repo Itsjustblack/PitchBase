@@ -1,0 +1,12 @@
+[2027-01-02 00:01:56 UTC] INFO: listening on port 4107
+[2027-01-02 00:01:56 UTC] INFO: GET /health/live 200 14ms
+[2027-01-02 00:01:56 UTC] INFO: POST /api/auth/sign-in 200 21ms
+[2027-01-02 00:01:56 UTC] INFO: POST /api/proposals 201 34ms
+[2027-01-02 00:01:59 UTC] INFO: GET /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5/draft 200 20ms
+[2027-01-02 00:01:59 UTC] INFO: GET /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5 200 6ms
+[2027-01-02 00:01:59 UTC] INFO: POST /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5/review 204 17ms
+[2027-01-02 00:01:59 UTC] INFO: GET /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5 200 4ms
+[2027-01-02 00:01:59 UTC] INFO: POST /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5/review/approve 204 12ms
+[2027-01-02 00:01:59 UTC] INFO: GET /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5 200 4ms
+[2027-01-02 00:01:59 UTC] INFO: POST /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5/send 202 12ms
+[2027-01-02 00:02:00 UTC] INFO: GET /api/proposals/1df6bc54-b248-486d-a04b-6db9d9e212c5/send 200 26ms

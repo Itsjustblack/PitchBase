@@ -20,6 +20,9 @@ server/src/generated/
 coverage/
 *.tgz
 
+# What the server writes as it runs
+server/logs/
+
 # Crash logs from the package managers
 npm-debug.log*
 pnpm-debug.log*
